@@ -1,7 +1,7 @@
 """E-Mail: Gravatar-Profil (verifizierte Konten) und abgeleitete Kandidaten (Benutzername, eigene Domain)."""
 import hashlib
 
-from ..model import Link, account, ent
+from ..model import Link, account, domain_ok, ent, handle_ok
 from . import profiles
 from .web import FREEMAIL, GENERIC_LOCAL
 
@@ -11,9 +11,9 @@ async def derive(e, ctx):
     local, _, domain = e.value.partition("@")
     out = []
     local = local.split("+")[0]
-    if len(local) >= 3 and local not in GENERIC_LOCAL:
+    if len(local) >= 3 and local not in GENERIC_LOCAL and handle_ok(local):
         out.append(Link(e, ent("username", local), "local_part", 0.2, "derive"))
-    if domain and domain not in FREEMAIL:
+    if domain_ok(domain) and domain not in FREEMAIL:
         out.append(Link(e, ent("domain", domain), "email_domain", 0.6, "derive"))
     return out
 

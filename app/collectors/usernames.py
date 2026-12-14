@@ -3,7 +3,7 @@ import asyncio
 import os
 import re
 
-from ..model import Link, account
+from ..model import Link, account, handle_ok
 from ..net import TunnelDown
 from ..pipeline import BudgetExceeded
 
@@ -31,7 +31,7 @@ def pick(sites: list[dict]) -> list[dict]:
 
 
 async def wmn(e, ctx):
-    if e.type != "username":
+    if e.type != "username" or not handle_ok(e.value):
         return []
     lst = await ctx.get(LIST_URL, keep=3_000_000)
     if lst.status != 200:

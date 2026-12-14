@@ -66,3 +66,32 @@ def test_no_conf_means_not_ok(vpn_dir):
         return {}
     t = net.Tunnel(check=ok)
     assert not asyncio.run(t.refresh())
+
+
+def test_duplicate_fields_are_rejected():
+    with pytest.raises(ValueError, match="doppelt"):
+        net.validate_conf(GOOD_CONF.replace("DNS = 10.64.0.1", "DNS = 10.64.0.1\nDNS = 8.8.8.8"))
+
+
+def test_fetch_has_overall_deadline(vpn_dir, monkeypatch):
+    """Ein Server, der ein Byte pro Sekunde liefert, darf eine Verbindung nicht ewig halten."""
+    import contextlib
+
+    class Slow:
+        status_code, headers, url = 200, {}, "https://slow.example"
+
+        async def aiter_bytes(self):
+            while True:
+                await asyncio.sleep(0.05)
+                yield b"x"
+
+    class C:
+        @contextlib.asynccontextmanager
+        async def stream(self, *a, **k):
+            yield Slow()
+
+    monkeypatch.setattr(net, "client", lambda: C())
+    real_timeout = asyncio.timeout
+    monkeypatch.setattr(asyncio, "timeout", lambda s: real_timeout(0.3))
+    with pytest.raises(TimeoutError):
+        asyncio.run(net.fetch("https://slow.example"))

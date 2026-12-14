@@ -137,3 +137,32 @@ def test_wmn_rule_and_checks():
     ctx = FakeCtx({wmn.LIST_URL: (200, lst), "https://foo.example/u/alice": (200, "Profile of alice"), "https://bar.example/alice": (200, "nope")})
     out = run(wmn.wmn, ent("username", "alice"), ctx)
     assert [(l.dst.id, l.conf, l.expand) for l in out] == [("account:foosite:alice", 0.3, False)]
+
+
+def test_untrusted_handles_never_reach_a_url():
+    ctx = FakeCtx({})
+    for bad in ["a/../../repos/x", "a?b=1", "evil.example/x#", "a@evil.example"]:
+        assert run(gh.github, ent("username", bad), ctx) == [] and run(gh.gitlab, ent("username", bad), ctx) == []
+        assert run(wmn.wmn, ent("username", bad), ctx) == []
+    assert ctx.requested == []
+    # abgeleitet aus fremden mailto:-Links
+    out = run(mail.derive, ent("email", "a/../b@evil.example/path"), None)
+    assert out == []
+
+
+def test_domain_from_untrusted_email_cannot_change_the_request_url():
+    ctx = FakeCtx({})
+    assert run(web.website, ent("domain", "evil.com/path?x"), ctx) == [] and ctx.requested == []
+
+
+def test_page_with_thousands_of_links_is_capped():
+    links = "".join(f'<a rel="me" href="https://social.example/@u{i}">x</a><a href="https://github.com/p{i}">y</a>' for i in range(2000))
+    ctx = FakeCtx({"https://big.example/robots.txt": (404, ""), "https://big.example": (200, f"<html><body>{links}</body></html>")})
+    out = run(web.website, ent("url", "https://big.example"), ctx)
+    assert len(out) == web.MAX_ME + web.MAX_LINKS
+
+
+def test_deeply_nested_json_ld_does_not_break_parsing():
+    deep = "[" * 5000 + "]" * 5000
+    d = web.parse(f'<script type="application/ld+json">{deep}</script><a rel="me" href="https://social.example/@a">x</a>', "https://x.example/")
+    assert d["me"] == {"https://social.example/@a"}  # der Rest der Seite wird trotzdem gelesen

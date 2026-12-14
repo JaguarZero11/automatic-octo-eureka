@@ -52,3 +52,13 @@ def test_case_lifecycle(client, tunnel_ok):
     assert client.get(f"/api/cases/{cid}/clusters").json() == {}
     assert client.delete(f"/api/cases/{cid}").json() == {"deleted": True}
     assert client.get(f"/api/cases/{cid}").status_code == 404
+
+
+def test_oversized_upload_is_rejected_before_it_is_read_fully(client):
+    r = client.put("/api/vpn", content="x" * 20_000)
+    assert r.status_code == 413 and not net.conf_path().exists()
+
+
+def test_seed_values_that_could_alter_urls_are_rejected(client, tunnel_ok):
+    for seed in [{"type": "username", "value": "a/../b"}, {"type": "username", "value": "a?x"}, {"type": "domain", "value": "evil.com/x"}]:
+        assert client.post("/api/cases", json={"seeds": [seed]}).status_code == 422

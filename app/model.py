@@ -1,10 +1,22 @@
 """Knoten (Entity) und Kanten (Link). Gleiche Dinge ergeben dieselbe ID und damit automatisch denselben Knoten."""
 import base64
 import hashlib
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
 SEED_TYPES = ("username", "email", "url", "domain")
+_HANDLE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
+_DOMAIN = re.compile(r"(?=.{1,253}$)[a-z0-9\-]{1,63}(\.[a-z0-9\-]{1,63})+")
+
+
+def handle_ok(v: str) -> bool:
+    """Benutzernamen landen in Abfrage-URLs. Alles ausser diesen Zeichen koennte Pfad oder Host veraendern."""
+    return bool(_HANDLE.fullmatch(v))
+
+
+def domain_ok(v: str) -> bool:
+    return bool(_DOMAIN.fullmatch(v))
 
 
 def norm(type_: str, value: str) -> str:

@@ -128,3 +128,41 @@ def test_transport_error_with_tunnel_down_becomes_tunneldown(store, monkeypatch)
     ctx = pipeline.Ctx(store, seeded(store), 10)
     with pytest.raises(net.TunnelDown):
         asyncio.run(ctx.get("https://x.example/"))
+
+
+def test_failed_requests_count_to_the_budget_and_are_retried_on_resume(store, monkeypatch):
+    calls = []
+
+    async def flaky(url, headers=None, max_bytes=0):
+        calls.append(url)
+        if len(calls) == 1:
+            raise net.TransportError("kaputt")
+        return 200, b"ok", url, {}
+
+    async def tunnel_ok():
+        return True
+    monkeypatch.setattr(net, "fetch", flaky)
+    monkeypatch.setattr(net.tunnel, "refresh", tunnel_ok)
+    cid = seeded(store)
+    ctx = pipeline.Ctx(store, cid, 10)
+
+    async def go():
+        with pytest.raises(pipeline.FetchError):
+            await ctx.get("https://x.example/a")
+        assert store.requests_used(cid) == 1  # der Fehlversuch zaehlt
+        assert store.evidence_get(cid, "https://x.example/a") is None  # ... wird aber nicht als Antwort gecacht
+        return await ctx.get("https://x.example/a")
+    assert asyncio.run(go()).text == "ok" and len(calls) == 2 and store.requests_used(cid) == 1
+
+
+def test_timeout_is_a_fetch_error_not_a_crash(store, monkeypatch):
+    async def slow(url, headers=None, max_bytes=0):
+        raise TimeoutError
+
+    async def tunnel_ok():
+        return True
+    monkeypatch.setattr(net, "fetch", slow)
+    monkeypatch.setattr(net.tunnel, "refresh", tunnel_ok)
+    ctx = pipeline.Ctx(store, seeded(store), 10)
+    with pytest.raises(pipeline.FetchError):
+        asyncio.run(ctx.get("https://x.example/"))

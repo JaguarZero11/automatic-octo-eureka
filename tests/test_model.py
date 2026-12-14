@@ -17,3 +17,10 @@ def test_ssh_fingerprint_matches_github_published_host_key():
     k = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
     assert ssh_fingerprint(k) == "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
     assert ssh_fingerprint("not a key") is None and ssh_fingerprint("ssh-rsa !!!") is None
+
+
+def test_handles_and_domains_from_untrusted_sources_are_strict():
+    from app.model import domain_ok, handle_ok
+    assert handle_ok("alice_7.x-y") and not any(handle_ok(v) for v in ["a/../b", "a?x=1", "a#b", "a b", "a@evil.example", "", "x" * 65, "ä"])
+    assert domain_ok("alice.example") and domain_ok("xn--bcher-kva.example")
+    assert not any(domain_ok(v) for v in ["evil.com/path", "a@evil.com", "localhost", "a..b", "x.com?y", "-.com/"])

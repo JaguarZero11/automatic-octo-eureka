@@ -111,7 +111,7 @@ class Store:
 
     # ----- Belege und Fehler -----
     def evidence_get(self, cid, url):
-        r = self.q("SELECT status,body,final_url FROM evidence WHERE case_id=? AND url=?", cid, url)
+        r = self.q("SELECT status,body,final_url FROM evidence WHERE case_id=? AND url=? AND status<>0", cid, url)
         return (r[0]["status"], r[0]["body"], r[0]["final_url"]) if r else None
 
     def evidence_put(self, cid, url, status, body, final_url):

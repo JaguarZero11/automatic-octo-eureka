@@ -2,7 +2,7 @@
 import os
 import re
 
-from ..model import Link, account, ent, ssh_fingerprint
+from ..model import Link, account, ent, handle_ok, ssh_fingerprint
 from . import profiles
 
 URL_RE = re.compile(r"https?://[^\s)>\]\"']+")
@@ -11,11 +11,8 @@ NOREPLY = re.compile(r"^(\d+)\+.+@users\.noreply\.github\.com$|@users\.noreply\.
 
 
 def _handle(e, platform):
-    if e.type == "username":
-        return e.value
-    if e.type == "account" and e.attrs.get("platform") == platform:
-        return e.attrs["handle"]
-    return None
+    h = e.value if e.type == "username" else e.attrs.get("handle") if e.type == "account" and e.attrs.get("platform") == platform else None
+    return h if h and handle_ok(h) else None
 
 
 def declared(acc, url_or_text, conf, source, evidence):

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import analysis, net
 from .collectors import REGISTRY
-from .model import SEED_TYPES, ent
+from .model import SEED_TYPES, domain_ok, ent, handle_ok
 from .pipeline import run_case
 from .store import Store
 
@@ -71,7 +71,12 @@ def vpn_status():
 
 @app.put("/api/vpn")
 async def vpn_upload(request: Request):
-    body = (await request.body())[:10_000].decode("utf-8", "replace")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > 10_000:
+            raise HTTPException(413, "Datei ist zu gross")
+    body = raw.decode("utf-8", "replace")
     try:
         info = net.save_conf(body)
     except ValueError as e:
@@ -127,7 +132,10 @@ async def create_case(body: CaseIn):
             raise HTTPException(422, "Unbekannter Typ")
         if s.type == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", s.value.strip()):
             raise HTTPException(422, "Keine gueltige E-Mail-Adresse")
-        seeds.append(ent(s.type, s.value))
+        v = ent(s.type, s.value)
+        if (s.type == "username" and not handle_ok(v.value)) or (s.type == "domain" and not domain_ok(v.value)):
+            raise HTTPException(422, "Zeichen nicht erlaubt (Benutzername: Buchstaben, Ziffern, . _ -; Domain: z. B. example.org)")
+        seeds.append(v)
     cid = store.create_case(body.title or seeds[0].value, seeds, body.max_depth, body.budget)
     _start(cid)
     return {"id": cid}

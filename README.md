@@ -28,6 +28,14 @@ Browser ──► tunnel-Container ──► app-Container          (Oberfläche
 - Vor jedem Lauf und danach alle 30 Sekunden prüft das Tool über Mullvads Verbindungs-Check, dass der Ausgang ein Mullvad-Server ist. Fällt der Tunnel aus, hält der Lauf an und lässt sich später fortsetzen.
 - Die hochgeladene Datei wird streng geprüft (nur bekannte Felder, kein `PostUp`), mit Rechten `0600` gespeichert, nie geloggt und nie ausgegeben.
 
+Nach dem ersten Start prüfst du die Isolation selbst (sie ist in der Entwicklungsumgebung nicht getestet worden):
+
+```bash
+./scripts/isolation-check.sh
+```
+
+Es müssen drei direkte Versuche (TCP zu zwei fremden IPs, DNS-Auflösung) scheitern und der Proxy erreichbar sein.
+
 **Was das nicht abdeckt:** Dein Browser und andere Programme laufen ohne Tunnel. Die Oberfläche lädt deshalb nichts von außen (CSP). Ein GitHub-Token identifiziert dich gegenüber GitHub trotz VPN. Mullvad-IPs werden von manchen Seiten blockiert oder gedrosselt; das Rate-Limit im Tool bleibt trotzdem aktiv.
 
 ## Was es abfragt (Stand jetzt)
@@ -52,6 +60,14 @@ python -m tests.demo_server   # Demo mit erfundenen Daten auf http://127.0.0.1:8
 ```
 
 Die Sammler-Tests laufen gegen **nachgebaute** API-Antworten, nicht gegen mitgeschnittene Originale. Ob GitHub, GitLab, Gravatar und Mullvads Prüf-Endpunkt wirklich so antworten, zeigt erst ein echter Lauf.
+
+## Sicherheitsmodell und Grenzen
+
+- **Kein Login.** Das Tool ist für einen Nutzer auf einem eigenen Rechner gedacht und lauscht nur auf `127.0.0.1`. Auf einem Rechner mit mehreren Nutzern kann jeder lokale Prozess die Oberfläche bedienen. Host- und Origin-Prüfung schützen vor fremden Webseiten im Browser, nicht vor anderen lokalen Nutzern.
+- **Der SOCKS-Proxy im Tunnel-Container** ist ohne Passwort. Er ist nur für Container im selben Docker-Netz und den Docker-Host erreichbar; wer dort schon Zugriff hat, kann ihn nutzen, gewinnt aber nur den Mullvad-Ausgang.
+- **Fremde Inhalte sind Angreiferdaten.** Benutzernamen und Domains aus Webseiten werden vor dem Einsetzen in URLs streng geprüft, Antworten haben Größen-, Zeit- und Mengengrenzen, und Anzeige läuft nur über `textContent`. Wer eine Seite betreibt, die das Tool besucht, sieht trotzdem Mullvads IP und kann daraus schließen, dass jemand recherchiert.
+- **Gespeicherte Daten sind unverschlüsselt** (Docker-Volume `data`). „Fall löschen“ entfernt sie aus der Datenbank, nicht aus Backups oder Dateisystem-Resten.
+- Cytoscape.js (3.35.1) liegt als Datei im Repo; die CSP erlaubt dessen `<style>` per Hash. Bei einem Versionswechsel muss der Hash in `app/main.py` neu bestimmt werden.
 
 ## Datenschutz
 

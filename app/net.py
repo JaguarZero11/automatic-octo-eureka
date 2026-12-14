@@ -78,6 +78,8 @@ def validate_conf(text: str) -> dict:
         k = k.lower()
         if k not in _ALLOWED[sections[-1][0]]:
             raise ValueError(f"Feld '{k}' ist nicht erlaubt")
+        if k in sections[-1][1]:  # sonst koennten wireproxy und diese Pruefung verschiedene Werte lesen
+            raise ValueError(f"Feld '{k}' kommt doppelt vor")
         sections[-1][1][k] = v
     names = [n for n, _ in sections]
     if names.count("interface") != 1 or names.count("peer") != 1:
@@ -200,10 +202,11 @@ async def fetch(url: str, headers: dict | None = None, max_bytes: int = 500_000)
     """GET mit Groessenlimit. Gibt (status, body, endgueltige_url, header) zurueck."""
     if not url.startswith(("http://", "https://")):
         raise ValueError("nur http(s)")
-    async with client().stream("GET", url, headers=headers) as r:
-        buf = bytearray()
-        async for chunk in r.aiter_bytes():
-            buf += chunk
-            if len(buf) > max_bytes:
-                break
-        return r.status_code, bytes(buf[:max_bytes]), str(r.url), r.headers
+    async with asyncio.timeout(30):  # Gesamtzeit: ein langsam troepfelnder Server haelt sonst eine Verbindung ewig
+        async with client().stream("GET", url, headers=headers) as r:
+            buf = bytearray()
+            async for chunk in r.aiter_bytes():
+                buf += chunk
+                if len(buf) > max_bytes:
+                    break
+            return r.status_code, bytes(buf[:max_bytes]), str(r.url), r.headers

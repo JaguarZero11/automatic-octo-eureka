@@ -5,10 +5,11 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
-from ..model import Link, ent
+from ..model import Link, domain_ok, ent
 from . import profiles
 
 UA_NAME = "research-tool"
+MAX_ME, MAX_LINKS, MAX_MAILS = 30, 200, 10  # eine Seite mit tausenden Links darf den Fall nicht aufblaehen
 FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "gmx.de", "gmx.net",
             "web.de", "icloud.com", "me.com", "proton.me", "protonmail.com", "t-online.de", "freenet.de", "aol.com",
             "posteo.de", "mailbox.org", "tutanota.com", "tuta.io"}
@@ -48,14 +49,17 @@ class Page(HTMLParser):
             self._ld.append(data)
 
 
-def _walk(o):
-    if isinstance(o, dict):
-        yield o
-        for v in o.values():
-            yield from _walk(v)
-    elif isinstance(o, list):
-        for v in o:
-            yield from _walk(v)
+def _walk(root, limit=20_000):
+    """Alle dicts eines JSON-Baums, ohne Rekursion (tiefe Verschachtelung ist ein Angriff, kein Fehler) und mit Obergrenze."""
+    stack = [root]
+    while stack and limit > 0:
+        o = stack.pop()
+        limit -= 1
+        if isinstance(o, dict):
+            yield o
+            stack.extend(o.values())
+        elif isinstance(o, list):
+            stack.extend(o)
 
 
 def parse(html: str, base: str) -> dict:
@@ -78,7 +82,7 @@ def parse(html: str, base: str) -> dict:
     for blob in p.jsonld:
         try:
             data = json.loads(blob)
-        except ValueError:
+        except (ValueError, RecursionError):  # kaputtes oder absichtlich tief verschachteltes JSON
             continue
         for o in _walk(data):
             t = o.get("@type")
@@ -105,7 +109,7 @@ async def allowed(ctx, url: str) -> bool:
 async def website(e, ctx):
     if e.type == "url":
         url = e.value
-    elif e.type == "domain":
+    elif e.type == "domain" and domain_ok(e.value):
         url = f"https://{e.value}/"
     else:
         return []
@@ -118,13 +122,13 @@ async def website(e, ctx):
     src = ent(e.type, e.value, title=d["title"], person_name=next(iter(d["names"]), None),
               page_hash=hashlib.sha256(r.text.encode()).hexdigest()[:16])
     out = []
-    for u in d["me"]:  # Selbstverknuepfung: staerkstes Signal der Webseite
+    for u in sorted(d["me"])[:MAX_ME]:  # Selbstverknuepfung: staerkstes Signal der Webseite
         t = profiles.profile(u) or profiles.mastodon_like(u) or ent("url", u)
         out.append(Link(src, t, "rel_me", 0.95, "website", r.url))
-    for u in d["links"]:  # nur bekannte Profile; beliebige Links waeren Rauschen
+    for u in sorted(d["links"])[:MAX_LINKS]:  # nur bekannte Profile; beliebige Links waeren Rauschen
         t = profiles.profile(u) or profiles.mastodon_like(u)
         if t:
             out.append(Link(src, t, "links_to", 0.6, "website", r.url))
-    for m in d["mails"]:
+    for m in sorted(d["mails"])[:MAX_MAILS]:
         out.append(Link(src, ent("email", m), "page_email", 0.7, "website", r.url))
     return out

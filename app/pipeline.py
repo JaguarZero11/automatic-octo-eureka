@@ -53,10 +53,11 @@ class Ctx:
                     status, body, final, hdrs = await net.fetch(url, headers)
                 except net.TunnelDown:
                     raise
-                except (net.TransportError, ValueError) as e:
+                except (net.TransportError, ValueError, TimeoutError) as e:
                     # Schiedsrichter ist der Tunnel-Check: steht er nicht mehr, ist es kein Fehler der Zielseite.
                     if not await net.tunnel.refresh():
                         raise net.TunnelDown(net.tunnel.error) from None
+                    self.store.evidence_put(self.case_id, url, 0, "", url)  # zaehlt zum Budget, wird beim Fortsetzen wiederholt
                     raise FetchError(f"{type(e).__name__} bei {host}") from None
                 if status in RETRY and attempt < 2:
                     try:
