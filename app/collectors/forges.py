@@ -35,6 +35,34 @@ async def ssh_keys(ctx, acc, host, handle, source):
     return out
 
 
+async def github_extras(ctx, acc, login, headers):
+    """Verknuepfte Konten, GPG-Schluessel und Commit-Adressen aus den neuesten eigenen Repositories."""
+    out = []
+    sa = await ctx.get(f"https://api.github.com/users/{login}/social_accounts", headers)
+    if sa.status == 200:
+        out += [declared(acc, x["url"], 0.9, "github", sa.url) for x in sa.json()[:10] if isinstance(x.get("url"), str)]
+    gk = await ctx.get(f"https://api.github.com/users/{login}/gpg_keys", headers)
+    if gk.status == 200:
+        for k in gk.json()[:10]:
+            if k.get("key_id"):
+                out.append(Link(acc, ent("key", f"GPG:{k['key_id']}", kind="gpg"), "has_key", 0.95, "github", gk.url, expand=False))
+            for m in k.get("emails") or []:
+                if m.get("email") and not NOREPLY.search(m["email"]):  # verified: GitHub hat die Adresse dem Konto zugeordnet
+                    out.append(Link(acc, ent("email", m["email"]), "gpg_email", 0.8 if m.get("verified") else 0.5, "github", gk.url))
+    repos = await ctx.get(f"https://api.github.com/users/{login}/repos?type=owner&sort=pushed&per_page=10", headers)
+    seen = set()
+    for repo in ([x for x in repos.json() if not x.get("fork")][:3] if repos.status == 200 else []):
+        if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,100}", str(repo.get("name"))):
+            continue
+        cm = await ctx.get(f"https://api.github.com/repos/{login}/{repo['name']}/commits?author={login}&per_page=30", headers)
+        for c in (cm.json() if cm.status == 200 else []):
+            mail = (((c.get("commit") or {}).get("author") or {}).get("email") or "").lower()
+            if mail and mail not in seen and not NOREPLY.search(mail):
+                seen.add(mail)
+                out.append(Link(acc, ent("email", mail), "commit_email", 0.4, "github", cm.url))
+    return out
+
+
 async def github(e, ctx):
     handle = _handle(e, "github")
     if not handle:
@@ -65,6 +93,7 @@ async def github(e, ctx):
     for m in MAIL_RE.findall(d.get("bio") or ""):
         out.append(Link(acc, ent("email", m), "declares_email", 0.6, "github", r.url))
     out += await ssh_keys(ctx, acc, "github.com", d["login"], "github")
+    out += await github_extras(ctx, acc, d["login"], headers)
     ev = await ctx.get(f"https://api.github.com/users/{d['login']}/events/public?per_page=100", headers)
     if ev.status == 200:
         seen = set()

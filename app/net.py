@@ -10,6 +10,8 @@ import binascii
 import ipaddress
 import os
 import re
+import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -213,3 +215,37 @@ async def fetch(url: str, headers: dict | None = None, max_bytes: int = 500_000)
                 if len(buf) > max_bytes:
                     break
             return r.status_code, bytes(buf[:max_bytes]), str(r.url), r.headers
+
+
+# ---------- Externe Werkzeuge (einziger Ort fuer Unterprozesse) ----------
+
+# Feste Liste: Programm, Option fuer den SOCKS-Proxy. Nichts anderes wird gestartet.
+TOOLS = {"maigret": (os.environ.get("MAIGRET_BIN", "maigret"), "--proxy")}
+
+
+async def run_tool(name: str, args: list[str], timeout: float = 600) -> tuple[int, dict[str, str]]:
+    """Startet ein Werkzeug ausschliesslich mit dem Tunnel-Proxy und leerer Umgebung (keine *_PROXY-Variablen,
+    kein Token). '{dir}' in args wird zum Arbeitsordner. Gibt (Rueckgabecode, {Dateiname: Inhalt}) zurueck."""
+    tunnel.require()
+    binary, proxy_flag = TOOLS[name]
+    work = tempfile.mkdtemp(prefix=f"{name}-")
+    try:
+        argv = [a.replace("{dir}", work) for a in args]
+        argv[:0] = [proxy_flag, PROXY_URL]  # vor "--", sonst waere es ein Benutzername
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": work, "LANG": "C.UTF-8"}
+        p = await asyncio.create_subprocess_exec(binary, *argv, cwd=work, env=env, stdin=asyncio.subprocess.DEVNULL,
+                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            async with asyncio.timeout(timeout):
+                rc = await p.wait()
+        except TimeoutError:
+            p.kill()
+            await p.wait()
+            rc = -9
+        files = {}
+        for f in Path(work).rglob("*"):
+            if f.is_file() and f.stat().st_size <= 20_000_000:
+                files[f.name] = f.read_text("utf-8", "replace")
+        return rc, files
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

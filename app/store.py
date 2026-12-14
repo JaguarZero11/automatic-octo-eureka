@@ -31,6 +31,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        if "cost" not in {r[1] for r in self.db.execute("PRAGMA table_info(evidence)")}:
+            self.db.execute("ALTER TABLE evidence ADD COLUMN cost INT DEFAULT 1")  # Werkzeuglaeufe zaehlen mehrfach
         self.lock = threading.Lock()
 
     def q(self, sql, *a):
@@ -100,7 +102,7 @@ class Store:
         g = lambda s: self.q(s, cid)[0][0]  # noqa: E731
         return {"nodes": g("SELECT count(*) FROM entities WHERE case_id=?"),
                 "edges": g("SELECT count(*) FROM relations WHERE case_id=?"),
-                "requests": g("SELECT count(*) FROM evidence WHERE case_id=?"),
+                "requests": g("SELECT coalesce(sum(cost),0) FROM evidence WHERE case_id=?"),
                 "errors": g("SELECT count(*) FROM errors WHERE case_id=?"),
                 "open": g("SELECT count(*) FROM entities WHERE case_id=? AND state='new' AND expand=1 "
                           "AND depth<=(SELECT max_depth FROM cases WHERE id=entities.case_id)")}
@@ -114,8 +116,9 @@ class Store:
         r = self.q("SELECT status,body,final_url FROM evidence WHERE case_id=? AND url=? AND status<>0", cid, url)
         return (r[0]["status"], r[0]["body"], r[0]["final_url"]) if r else None
 
-    def evidence_put(self, cid, url, status, body, final_url):
-        self.q("INSERT OR REPLACE INTO evidence VALUES(?,?,?,?,?,?)", cid, url, status, body, final_url, time.time())
+    def evidence_put(self, cid, url, status, body, final_url, cost=1):
+        self.q("INSERT OR REPLACE INTO evidence(case_id,url,status,body,final_url,fetched_at,cost) VALUES(?,?,?,?,?,?,?)",
+               cid, url, status, body, final_url, time.time(), cost)
 
     def log_error(self, cid, source, entity, msg):
         self.q("INSERT INTO errors(case_id,source,entity,msg,at) VALUES(?,?,?,?,?)", cid, source, entity, str(msg)[:300], time.time())
@@ -124,7 +127,7 @@ class Store:
         return [dict(r) for r in self.q("SELECT source,entity,msg,at FROM errors WHERE case_id=? ORDER BY n DESC LIMIT ?", cid, limit)]
 
     def requests_used(self, cid):
-        return self.q("SELECT count(*) FROM evidence WHERE case_id=?", cid)[0][0]
+        return self.q("SELECT coalesce(sum(cost),0) FROM evidence WHERE case_id=?", cid)[0][0]
 
     def export(self, cid):
         nodes, edges = self.graph(cid)

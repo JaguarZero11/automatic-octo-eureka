@@ -42,11 +42,15 @@ Es müssen drei direkte Versuche (TCP zu zwei fremden IPs, DNS-Auflösung) schei
 
 | Sammler | Eingabe | Liefert |
 |---|---|---|
-| GitHub | Benutzername / Konto | Profil, selbst angegebene Links, öffentliche SSH-Schlüssel, Commit-Adressen |
+| GitHub | Benutzername / Konto | Profil, selbst angegebene und verknüpfte Konten, SSH- und GPG-Schlüssel (mit E-Mail), Commit-Adressen aus Ereignissen und den neuesten eigenen Repositories |
 | GitLab | Benutzername / Konto | Profil, Links, SSH-Schlüssel |
+| [Maigret](https://github.com/soxoj/maigret) | Benutzername | Konten auf den `MAIGRET_SITES` (Standard 300) größten Plattformen, liest Profilseiten aus: dort genannte Aliasse und Links (stärker als der bloße Namenstreffer) |
 | WhatsMyName | Benutzername | Konten auf bis zu 120 Plattformen (nur ein Hinweis) |
 | Gravatar | E-Mail | verifizierte Konten und Links |
-| Webseite | Domain / URL | `rel="me"`, Profil-Links, `mailto`, JSON-LD (beachtet `robots.txt`) |
+| Webseite | Domain / URL | `rel="me"`, Profil-Links, `mailto`, JSON-LD, Tracker-IDs (Google Analytics/GTM/AdSense, Facebook-Pixel: dieselbe ID auf zwei Seiten = meist derselbe Betreiber; beachtet `robots.txt`) |
+| DNS (DoH) | Domain | TXT-Verifizierungs-Token (`google-site-verification=…`: dasselbe Token auf zwei Domains verbindet sie) |
+| crt.sh | Domain | Subdomains und Domains, die im selben Zertifikat stehen (Sammelzertifikate von Hostern werden ignoriert) |
+| RDAP | Domain | Registrierungsdatum, Registrant/Kontakt-Adressen (meist geschwärzt) |
 | Ableitung | E-Mail | Benutzername aus dem Teil vor dem `@`, eigene Domain |
 
 Gleiche Dinge ergeben denselben Knoten. Derselbe SSH-Schlüssel auf GitHub und GitLab verbindet beide Konten ohne weitere Logik.
@@ -69,6 +73,8 @@ Die Sammler-Tests laufen gegen **nachgebaute** API-Antworten, nicht gegen mitges
 4. Nur über HTTPS betreiben (Basic-Auth sendet das Passwort bei jeder Anfrage).
 
 ## Sicherheitsmodell und Grenzen
+
+- **Externe Werkzeuge (Maigret)** laufen als Unterprozess, ausschließlich über `app/net.py`: immer mit dem Tunnel-Proxy (`socks5h`, Namensauflösung im Tunnel), mit leerer Umgebung (keine Proxy-Variablen, keine Tokens) und nur, wenn der Tunnel gerade bestätigt ist. Ein Lauf, während dem der Tunnel ausfiel, wird verworfen. Geprüft in einem Netzwerk-Namespace ohne Netz: Maigret stellt alle Verbindungen über den Proxy her und löst keine Namen selbst auf. Maigrets Einzelanfragen laufen am Anfragen-Zähler vorbei; ein Lauf wird stattdessen mit `MAIGRET_SITES` Anfragen vom Budget abgezogen. Maigret meldet auch Fehltreffer (Seiten, die jeden Namen „finden“), deshalb bleiben Treffer bei 0,3.
 
 - **Lokal kein Login.** Das Tool ist für einen Nutzer auf einem eigenen Rechner gedacht und lauscht nur auf `127.0.0.1`; hinter einer Domain schützt Basic-Auth (siehe oben). Auf einem Rechner mit mehreren Nutzern kann jeder lokale Prozess die Oberfläche bedienen. Host- und Origin-Prüfung (ohne `BASIC_AUTH`) schützen vor fremden Webseiten im Browser, nicht vor anderen lokalen Nutzern.
 - **Der SOCKS-Proxy im Tunnel-Container** ist ohne Passwort. Er ist nur für Container im selben Docker-Netz und den Docker-Host erreichbar; wer dort schon Zugriff hat, kann ihn nutzen, gewinnt aber nur den Mullvad-Ausgang.

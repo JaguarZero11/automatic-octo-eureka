@@ -21,6 +21,8 @@ const TYPES = {
   url: { name: 'Webseite', color: '#56B4E9', shape: 'round-tag', r: '3px 8px 3px 8px' },
   domain: { name: 'Domain', color: '#CC79A7', shape: 'hexagon', r: '4px' },
   key: { name: 'SSH-Schlüssel', color: '#D55E00', shape: 'star', r: '1px' },
+  tracker: { name: 'Tracker-ID', color: '#8c564b', shape: 'vee', r: '1px' },
+  token: { name: 'DNS-Token', color: '#7f7f7f', shape: 'tag', r: '1px' },
 };
 const CLUSTER_COLORS = ['#D55E00', '#0072B2', '#009E73', '#CC79A7', '#E69F00', '#56B4E9', '#8c564b', '#7f7f7f'];
 

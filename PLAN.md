@@ -115,7 +115,7 @@ Lizenzen und Nutzungsbedingungen sind pro Quelle noch zu prüfen.
 
 ## 8. Stand und nächste Schritte
 
-**Gebaut:** Docker-Aufbau mit Pflicht-Tunnel, VPN-Upload und -Prüfung, Datenmodell, Speicher, Pipeline (pausier- und fortsetzbar, Budget, Rate-Limit pro Host), Sammler (GitHub, GitLab, WhatsMyName, Gravatar, Webseite, Ableitung), Cluster, Web-Oberfläche, 42 Tests.
+**Gebaut:** Docker-Aufbau mit Pflicht-Tunnel, VPN-Upload und -Prüfung, Datenmodell, Speicher, Pipeline (pausier- und fortsetzbar, Budget, Rate-Limit pro Host), Sammler (GitHub inkl. GPG/verknüpfte Konten/Repo-Commits, GitLab, Maigret, WhatsMyName, Gravatar, Webseite inkl. Tracker-IDs, Domain: DNS-Token/crt.sh/RDAP, Ableitung), Cluster, Web-Oberfläche, 67 Tests.
 
 **Nicht gebaut oder nicht geprüft:** Docker-Build und Netzisolation (kein Docker-Daemon in der Entwicklungsumgebung), echte Mullvad-Verbindung, echte Antworten der Quellen.
 

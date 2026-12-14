@@ -166,3 +166,61 @@ def test_deeply_nested_json_ld_does_not_break_parsing():
     deep = "[" * 5000 + "]" * 5000
     d = web.parse(f'<script type="application/ld+json">{deep}</script><a rel="me" href="https://social.example/@a">x</a>', "https://x.example/")
     assert d["me"] == {"https://social.example/@a"}  # der Rest der Seite wird trotzdem gelesen
+
+
+def test_tracker_ids_link_a_page_to_its_operator():
+    html = '<script>ga("create","UA-1234567-1");fbq(\'init\', \'123456789012345\')</script><p>GTM-ABC123 ca-pub-1234567890123456</p>'
+    ctx = FakeCtx({"https://alice.example/robots.txt": (404, ""), "https://alice.example/": (200, html)})
+    links = run(web.website, ent("domain", "alice.example"), ctx)
+    got = {l.dst.id: l for l in links if l.rel == "uses_tracker"}
+    assert set(got) == {"tracker:UA-1234567-1", "tracker:pixel:123456789012345", "tracker:GTM-ABC123", "tracker:ca-pub-1234567890123456"}
+    assert all(l.expand is False for l in got.values())
+
+
+def test_domain_dns_tokens_and_spf():
+    from app.collectors import domains
+    txt = {"Status": 0, "Answer": [
+        {"name": "alice.example", "type": 16, "data": '"google-site-verification=abcdefghijk123"'},
+        {"name": "alice.example", "type": 16, "data": '"v=spf1 include:_spf.example -all"'},
+        {"name": "alice.example", "type": 16, "data": '"random text"'}]}
+    links = run(domains.dns_tokens, ent("domain", "alice.example"), FakeCtx({"https://cloudflare-dns.com/dns-query?name=alice.example&type=TXT": (200, txt)}))
+    assert [l.dst.id for l in links] == ["token:google-site-verification=abcdefghijk123"]
+    assert links[0].src.attrs["spf"].startswith("v=spf1")
+
+
+def test_crtsh_subdomains_related_domains_and_hosting_noise():
+    from app.collectors import domains
+    certs = [{"name_value": "alice.example\nwww.alice.example\n*.blog.alice.example"},
+             {"name_value": "alice.example\nalice-shop.example"},  # gemeinsames Zertifikat: gleicher Betreiber
+             {"name_value": "\n".join(f"x{i}.example" for i in range(15)) + "\nalice.example\nmail.alice.example"},  # Sammelzertifikat
+             {"name_value": "sni1234.cloudflaressl.com\nalice.example"}]
+    links = run(domains.certificates, ent("domain", "alice.example"), FakeCtx({"https://crt.sh/": (200, certs)}))
+    got = {(l.dst.value, l.rel) for l in links}
+    assert got == {("www.alice.example", "subdomain"), ("blog.alice.example", "subdomain"), ("mail.alice.example", "subdomain"),
+                   ("alice-shop.example", "shares_certificate")}
+
+
+def test_crtsh_truncated_answer_does_not_block_other_domain_sources():
+    from app.collectors import domains
+    ctx = FakeCtx({"https://crt.sh/": (200, "[{\"name_value\": \"a.alice.ex"), "https://cloudflare-dns.com/": (200, {"Answer": []}),
+                   "https://rdap.org/": (200, {"events": [{"eventAction": "registration", "eventDate": "2015-01-01"}],
+                                              "entities": [{"roles": ["registrant"], "vcardArray": ["vcard", [["fn", {}, "text", "Alice A"], ["email", {}, "text", "Alice@Work.example"]]]},
+                                                           {"roles": ["abuse"], "vcardArray": ["vcard", [["email", {}, "text", "abuse@reg.example"]]]}]})})
+    links = run(domains.domain_info, ent("domain", "alice.example"), ctx)
+    assert [(l.dst.id, l.rel) for l in links] == [("email:alice@work.example", "registrant_email")]
+    assert links[0].src.attrs["registrant"] == "Alice A"
+
+
+def test_github_gpg_keys_social_accounts_and_repo_commit_emails():
+    ctx = gh_ctx()
+    ctx.responses.update({
+        "https://api.github.com/users/Alice/social_accounts": (200, [{"provider": "mastodon", "url": "https://twitter.com/alice_t2"}]),
+        "https://api.github.com/users/Alice/gpg_keys": (200, [{"key_id": "ABCD1234", "emails": [{"email": "alice@gpg.example", "verified": True}]}]),
+        "https://api.github.com/users/Alice/repos": (200, [{"name": "proj", "fork": False}, {"name": "forked", "fork": True}, {"name": "../x", "fork": False}]),
+        "https://api.github.com/repos/Alice/proj/commits": (200, [{"commit": {"author": {"email": "Old@Mail.example"}}}])})
+    got = {(l.dst.id, l.rel): l.conf for l in run(gh.github, account("github", "alice"), ctx)}
+    assert got[("account:twitter:alice_t2", "declares_link")] == 0.9
+    assert got[("key:GPG:ABCD1234", "has_key")] == 0.95
+    assert got[("email:alice@gpg.example", "gpg_email")] == 0.8
+    assert got[("email:old@mail.example", "commit_email")] == 0.4
+    assert not any("forked" in u for u in ctx.requested) and not any("../x" in u for u in ctx.requested)

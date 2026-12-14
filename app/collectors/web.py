@@ -1,6 +1,7 @@
 """Webseite lesen: rel="me"-Links, Profil-Links, mailto, JSON-LD. Beachtet robots.txt."""
 import hashlib
 import json
+import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -13,6 +14,11 @@ MAX_ME, MAX_LINKS, MAX_MAILS = 30, 200, 10  # eine Seite mit tausenden Links dar
 FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "gmx.de", "gmx.net",
             "web.de", "icloud.com", "me.com", "proton.me", "protonmail.com", "t-online.de", "freenet.de", "aol.com",
             "posteo.de", "mailbox.org", "tutanota.com", "tuta.io"}
+# Kennungen, die eine Seite ihrem Betreiber zuordnen: dieselbe ID auf zwei Seiten heisst meist derselbe Betreiber
+TRACKERS = [(re.compile(p), c) for p, c in [
+    (r"\bUA-\d{4,10}-\d{1,3}\b", 0.8), (r"\bG-[A-Z0-9]{10}\b", 0.8), (r"\bGTM-[A-Z0-9]{4,8}\b", 0.7),
+    (r"\bca-pub-\d{10,20}\b", 0.85), (r"fbq\(\s*['\"]init['\"]\s*,\s*['\"](\d{8,20})['\"]", 0.8)]]
+MAX_TRACKERS = 10
 GENERIC_LOCAL = {"info", "admin", "contact", "kontakt", "hello", "hallo", "mail", "office", "support", "noreply",
                  "no-reply", "post", "webmaster", "team", "sales", "service"}
 
@@ -93,7 +99,12 @@ def parse(html: str, base: str) -> dict:
                 same_as.update([s] if isinstance(s, str) else [x for x in (s or []) if isinstance(x, str)])
                 if isinstance(o.get("email"), str):
                     mails.add(o["email"].removeprefix("mailto:").lower())
-    return {"title": " ".join(p.title.split()), "me": me | same_as, "links": links, "mails": mails, "names": names}
+    trackers = {}
+    for rx, conf in TRACKERS:
+        for m in rx.finditer(html):
+            trackers[("pixel:" + m[1]) if rx.groups else m[0]] = conf
+    return {"title": " ".join(p.title.split()), "me": me | same_as, "links": links, "mails": mails, "names": names,
+            "trackers": dict(list(trackers.items())[:MAX_TRACKERS])}
 
 
 async def allowed(ctx, url: str) -> bool:
@@ -131,4 +142,6 @@ async def website(e, ctx):
             out.append(Link(src, t, "links_to", 0.6, "website", r.url))
     for m in sorted(d["mails"])[:MAX_MAILS]:
         out.append(Link(src, ent("email", m), "page_email", 0.7, "website", r.url))
+    for t, conf in d["trackers"].items():
+        out.append(Link(src, ent("tracker", t), "uses_tracker", conf, "website", r.url, expand=False))
     return out

@@ -36,6 +36,7 @@ class Ctx:
         self._global = asyncio.Semaphore(parallel)
         self._hosts: dict[str, asyncio.Semaphore] = {}
         self._per_host = per_host
+        self._tool = asyncio.Semaphore(1)  # ein Werkzeug gleichzeitig: sie machen selbst viele Anfragen
 
     def _host(self, h):
         return self._hosts.setdefault(h, asyncio.Semaphore(self._per_host))
@@ -50,7 +51,7 @@ class Ctx:
         async with self._global, self._host(host):
             for attempt in range(3):
                 try:
-                    status, body, final, hdrs = await net.fetch(url, headers)
+                    status, body, final, hdrs = await net.fetch(url, headers, max_bytes=min(max(500_000, keep), 5_000_000))
                 except net.TunnelDown:
                     raise
                 except (net.TransportError, ValueError, TimeoutError) as e:
@@ -70,6 +71,24 @@ class Ctx:
         text = body.decode("utf-8", "replace")[:keep]
         self.store.evidence_put(self.case_id, url, status, text, final)
         return Resp(status, text, final)
+
+    async def tool(self, key: str, name: str, args: list[str], cost: int, timeout: float = 600) -> dict[str, str]:
+        """Externes Werkzeug mit Cache und Budget (cost = Zahl seiner Anfragen). Ergebnisdateien werden als Beleg gespeichert."""
+        hit = self.store.evidence_get(self.case_id, key)
+        if hit:
+            return json.loads(hit[1])
+        async with self._tool:
+            if self.store.requests_used(self.case_id) + cost > self.budget:
+                raise BudgetExceeded
+            rc, files = await net.run_tool(name, args, timeout)
+            # Ein Lauf, waehrend dem der Tunnel ausfiel, hat unvollstaendige Ergebnisse: nicht speichern, spaeter wiederholen
+            if not await net.tunnel.refresh():
+                raise net.TunnelDown(net.tunnel.error)
+        if rc != 0 or not files:
+            self.store.evidence_put(self.case_id, key, 0, "", key, cost)
+            raise FetchError(f"{name} endete mit Code {rc}")
+        self.store.evidence_put(self.case_id, key, 200, json.dumps(files), key, cost)
+        return files
 
 
 async def run_case(store: Store, cid: str, registry: dict, workers: int = 6, ctx: Ctx | None = None):

@@ -118,7 +118,7 @@ class CaseIn(BaseModel):
     title: str | None = Field(default=None, max_length=80)
     seeds: list[SeedIn] = Field(min_length=1, max_length=5)
     max_depth: int = Field(default=3, ge=1, le=4)
-    budget: int = Field(default=400, ge=10, le=2000)
+    budget: int = Field(default=1500, ge=10, le=5000)
 
 
 def _case(cid: str) -> dict:
