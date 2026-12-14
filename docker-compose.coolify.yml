@@ -1,0 +1,44 @@
+# Variante fuer Coolify: tunnel haengt zusaetzlich im Netz "coolify", damit der Proxy ihn erreicht (und hat darueber Internet).
+# Der App-Container hat KEINE Route ins Internet (Netz "internal"). Er erreicht nur den SOCKS5-Proxy des
+# Tunnel-Containers, und der leitet alles durch WireGuard. Es gibt keinen Weg an Mullvad vorbei.
+name: osint
+services:
+  tunnel:
+    build: ./tunnel
+    init: true
+    user: "10001:10001"
+    environment:
+      UI_FORWARD: app:8000
+    volumes: ["vpn:/vpn:ro"]
+    networks: [internal, coolify]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # optional, siehe .env.example
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}  # nur fuer den Betrieb hinter einer Domain (Coolify), siehe README
+      BASIC_AUTH: ${BASIC_AUTH:-}        # benutzer:passwort, Pflicht sobald ALLOWED_HOSTS gesetzt ist
+    volumes: ["vpn:/vpn", "data:/data"]
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [tunnel]
+    restart: unless-stopped
+
+networks:
+  internal:
+    internal: true
+  coolify:
+    external: true
+
+volumes:
+  vpn: {}
+  data: {}

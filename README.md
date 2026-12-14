@@ -65,7 +65,7 @@ Die Sammler-Tests laufen gegen **nachgebaute** API-Antworten, nicht gegen mitges
 
 1. Umgebungsvariablen setzen: `ALLOWED_HOSTS=deine.domain.de` und `BASIC_AUTH=benutzer:langes-passwort`. Ohne `BASIC_AUTH` liefert das Tool bei gesetzter Domain nichts aus, denn sonst könnte jeder im Internet deine VPN-Datei ersetzen und Fälle lesen.
 2. Die Domain gehört an den Dienst **`tunnel`**, Port **8000** (nicht an `app`: der hat absichtlich nur das interne Netz, das der Proxy nicht erreicht).
-3. Bei „Bad Gateway“: Der Proxy muss im selben Docker-Netz wie `tunnel` sein. In Coolify „Connect to Predefined Network“ aktivieren und `tunnel` in die Netze des Proxys aufnehmen; die Logs von `tunnel` zeigen, ob `socat` läuft und `app:8000` erreicht.
+3. Bei „Bad Gateway“: (a) Die Domain beim Dienst `tunnel` mit Port eintragen: `https://deine.domain.de:8000`. (b) In Coolify „Connect to Predefined Network“ aktivieren und als Compose-Datei `docker-compose.coolify.yml` wählen; sie hängt `tunnel` ans Netz `coolify`, das der Proxy erreicht. (c) Die Logs von `tunnel` prüfen: `socat` muss laufen und `app:8000` erreichen.
 4. Nur über HTTPS betreiben (Basic-Auth sendet das Passwort bei jeder Anfrage).
 
 ## Sicherheitsmodell und Grenzen
