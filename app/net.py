@@ -131,10 +131,13 @@ def delete_conf():
 # ---------- Tunnel-Zustand ----------
 
 async def _mullvad_check() -> dict:
-    async with httpx.AsyncClient(proxy=PROXY_URL, trust_env=False, timeout=10) as c:
-        r = await c.get(CHECK_URL)
-        r.raise_for_status()
-        d = r.json()
+    try:
+        async with httpx.AsyncClient(proxy=PROXY_URL, trust_env=False, timeout=10) as c:
+            r = await c.get(CHECK_URL)
+            r.raise_for_status()
+            d = r.json()
+    except httpx.ConnectError as e:  # der Proxy selbst fehlt, nicht das Ziel
+        raise RuntimeError(f"Tunnel-Container nicht erreichbar ({PROXY_URL}): {e}. Laeuft er, und liegt er im selben Netz?") from None
     if not d.get("mullvad_exit_ip"):
         raise RuntimeError("Der Ausgang ist kein Mullvad-Server")
     return {"ip": d.get("ip"), "country": d.get("country"), "city": d.get("city"), "server": d.get("mullvad_exit_ip_hostname")}
