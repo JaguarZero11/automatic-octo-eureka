@@ -55,6 +55,10 @@ Es müssen drei direkte Versuche (TCP zu zwei fremden IPs, DNS-Auflösung) schei
 
 Gleiche Dinge ergeben denselben Knoten. Derselbe SSH-Schlüssel auf GitHub und GitLab verbindet beide Konten ohne weitere Logik.
 
+## Oberfläche
+
+Das Netz füllt die Fläche, Bedienung liegt in Karten. Beschriftet werden nur Startknoten, stark verbundene Knoten, die Auswahl mit Nachbarn und (bei Zoom) alle; Rest der Auswahl wird abgedimmt. „Tabelle“ listet alle Funde sortier- und filterbar, links zeigt der Fortschritt Budget, Quellen und die letzten Funde. Hell/Dunkel folgt dem System und lässt sich umschalten (wird im Browser gemerkt). Es werden keine Web-Schriften geladen, nur Systemschriften.
+
 ## Entwicklung
 
 ```bash
