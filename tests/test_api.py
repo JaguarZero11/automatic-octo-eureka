@@ -77,3 +77,12 @@ def test_domain_access_needs_password(client, monkeypatch):
     assert client.get("/api/vpn", headers=good).status_code == 200
     assert client.get("/api/vpn", headers={**good, "host": "evil.example"}).status_code == 403
     assert client.put("/api/vpn", content="x", headers={**good, "origin": "https://evil.example"}).status_code == 403
+
+
+def test_allowed_hosts_tolerates_scheme_and_port(client, monkeypatch):
+    import base64
+    monkeypatch.setenv("ALLOWED_HOSTS", " https://Osint.Example.org:8000/ , 203.0.113.7")
+    monkeypatch.setenv("BASIC_AUTH", "me:secret")
+    auth = {"authorization": "Basic " + base64.b64encode(b"me:secret").decode()}
+    for host in ("osint.example.org", "osint.example.org:443", "203.0.113.7:8000"):
+        assert client.get("/api/vpn", headers={**auth, "host": host}).status_code == 200, host

@@ -50,7 +50,7 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """Schutz vor fremden Webseiten im selben Browser (DNS-Rebinding, CSRF): nur Host und Origin 'localhost'."""
-    hosts = LOCAL_HOSTS | {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
+    hosts = LOCAL_HOSTS | {_hostname(re.sub(r"^https?://", "", h.strip().lower())) for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
     if _hostname(request.headers.get("host", "")) not in hosts:
         return PlainTextResponse("Host nicht erlaubt", status_code=403)
     if hosts != LOCAL_HOSTS:  # erreichbar ueber eine Domain: ohne Passwort wird nichts ausgeliefert
