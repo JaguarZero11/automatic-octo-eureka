@@ -64,25 +64,16 @@ def test_seed_values_that_could_alter_urls_are_rejected(client, tunnel_ok):
         assert client.post("/api/cases", json={"seeds": [seed]}).status_code == 422
 
 
-def test_domain_access_needs_password(client, monkeypatch):
+def test_with_password_any_host_is_allowed_without_it_only_localhost(client, monkeypatch):
     import base64
-    monkeypatch.setenv("ALLOWED_HOSTS", "osint.example.org")
     h = {"host": "osint.example.org"}
-    assert client.get("/api/vpn", headers=h).status_code == 403  # Domain erlaubt, aber kein BASIC_AUTH gesetzt
+    assert client.get("/api/vpn", headers=h).status_code == 403
     monkeypatch.setenv("BASIC_AUTH", "me:secret")
     assert client.get("/api/vpn", headers=h).status_code == 401
-    bad = {**h, "authorization": "Basic " + base64.b64encode(b"me:wrong").decode()}
-    assert client.get("/api/vpn", headers=bad).status_code == 401
-    good = {**h, "authorization": "Basic " + base64.b64encode(b"me:secret").decode()}
-    assert client.get("/api/vpn", headers=good).status_code == 200
-    assert client.get("/api/vpn", headers={**good, "host": "evil.example"}).status_code == 403
-    assert client.put("/api/vpn", content="x", headers={**good, "origin": "https://evil.example"}).status_code == 403
-
-
-def test_allowed_hosts_tolerates_scheme_and_port(client, monkeypatch):
-    import base64
-    monkeypatch.setenv("ALLOWED_HOSTS", " https://Osint.Example.org:8000/ , 203.0.113.7")
-    monkeypatch.setenv("BASIC_AUTH", "me:secret")
-    auth = {"authorization": "Basic " + base64.b64encode(b"me:secret").decode()}
-    for host in ("osint.example.org", "osint.example.org:443", "203.0.113.7:8000"):
-        assert client.get("/api/vpn", headers={**auth, "host": host}).status_code == 200, host
+    assert client.get("/api/vpn", headers={**h, "authorization": "Basic " + base64.b64encode(b"me:wrong").decode()}).status_code == 401
+    good = {"authorization": "Basic " + base64.b64encode(b"me:secret").decode()}
+    for host in ("osint.example.org", "203.0.113.7:8000", "localhost:8000"):
+        assert client.get("/api/vpn", headers={**good, "host": host}).status_code == 200, host
+    # Browser senden Basic-Auth selbst mit: eine fremde Origin darf trotzdem nichts aendern
+    assert client.put("/api/vpn", content="x", headers={**good, **h, "origin": "https://evil.example"}).status_code == 403
+    assert client.put("/api/vpn", content="x", headers={**good, **h, "origin": "https://osint.example.org"}).status_code == 422

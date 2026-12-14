@@ -22,8 +22,7 @@ services:
     init: true
     environment:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # optional, siehe .env.example
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}  # nur fuer den Betrieb hinter einer Domain (Coolify), siehe README
-      BASIC_AUTH: ${BASIC_AUTH:-}        # benutzer:passwort, Pflicht sobald ALLOWED_HOSTS gesetzt ist
+      BASIC_AUTH: ${BASIC_AUTH:-}        # benutzer:passwort. Gesetzt: jeder Host erlaubt, aber nur mit Passwort. Leer: nur localhost
     volumes: ["vpn:/vpn", "data:/data"]
     networks: [internal]
     read_only: true

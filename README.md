@@ -63,14 +63,14 @@ Die Sammler-Tests laufen gegen **nachgebaute** API-Antworten, nicht gegen mitges
 
 ## Betrieb hinter einer Domain (z. B. Coolify)
 
-1. Umgebungsvariablen setzen: `ALLOWED_HOSTS=deine.domain.de` und `BASIC_AUTH=benutzer:langes-passwort`. Ohne `BASIC_AUTH` liefert das Tool bei gesetzter Domain nichts aus, denn sonst könnte jeder im Internet deine VPN-Datei ersetzen und Fälle lesen.
+1. Umgebungsvariable setzen: `BASIC_AUTH=benutzer:langes-passwort`. Mit Passwort ist jeder Host erlaubt (Domain oder IP), ohne Passwort nur `localhost`. Das ist Absicht: sonst könnte jeder im Internet deine VPN-Datei ersetzen und Fälle lesen.
 2. Die Domain gehört an den Dienst **`tunnel`**, Port **8000** (nicht an `app`: der hat absichtlich nur das interne Netz, das der Proxy nicht erreicht).
 3. Bei „Bad Gateway“: (a) Die Domain beim Dienst `tunnel` mit Port eintragen: `https://deine.domain.de:8000`. (b) In Coolify „Connect to Predefined Network“ aktivieren und als Compose-Datei `docker-compose.coolify.yml` wählen; sie hängt `tunnel` ans Netz `coolify`, das der Proxy erreicht. (c) Die Logs von `tunnel` prüfen: `socat` muss laufen und `app:8000` erreichen.
 4. Nur über HTTPS betreiben (Basic-Auth sendet das Passwort bei jeder Anfrage).
 
 ## Sicherheitsmodell und Grenzen
 
-- **Lokal kein Login.** Das Tool ist für einen Nutzer auf einem eigenen Rechner gedacht und lauscht nur auf `127.0.0.1`; hinter einer Domain schützt Basic-Auth (siehe oben). Auf einem Rechner mit mehreren Nutzern kann jeder lokale Prozess die Oberfläche bedienen. Host- und Origin-Prüfung schützen vor fremden Webseiten im Browser, nicht vor anderen lokalen Nutzern.
+- **Lokal kein Login.** Das Tool ist für einen Nutzer auf einem eigenen Rechner gedacht und lauscht nur auf `127.0.0.1`; hinter einer Domain schützt Basic-Auth (siehe oben). Auf einem Rechner mit mehreren Nutzern kann jeder lokale Prozess die Oberfläche bedienen. Host- und Origin-Prüfung (ohne `BASIC_AUTH`) schützen vor fremden Webseiten im Browser, nicht vor anderen lokalen Nutzern.
 - **Der SOCKS-Proxy im Tunnel-Container** ist ohne Passwort. Er ist nur für Container im selben Docker-Netz und den Docker-Host erreichbar; wer dort schon Zugriff hat, kann ihn nutzen, gewinnt aber nur den Mullvad-Ausgang.
 - **Fremde Inhalte sind Angreiferdaten.** Benutzernamen und Domains aus Webseiten werden vor dem Einsetzen in URLs streng geprüft, Antworten haben Größen-, Zeit- und Mengengrenzen, und Anzeige läuft nur über `textContent`. Wer eine Seite betreibt, die das Tool besucht, sieht trotzdem Mullvads IP und kann daraus schließen, dass jemand recherchiert.
 - **Gespeicherte Daten sind unverschlüsselt** (Docker-Volume `data`). „Fall löschen“ entfernt sie aus der Datenbank, nicht aus Backups oder Dateisystem-Resten.
