@@ -15,23 +15,28 @@ const el = (tag, props = {}, ...kids) => {
 const fmt = new Intl.NumberFormat('de-DE');
 const STATUS = { new: 'neu', running: 'läuft', done: 'fertig', paused: 'pausiert', budget: 'Limit erreicht' };
 const TYPES = {
-  username: { name: 'Benutzername', dark: '#4cc9f0', light: '#0072B2', shape: 'ellipse', r: '50%' },
-  account: { name: 'Konto', dark: '#80ed99', light: '#00855f', shape: 'round-rectangle', r: '3px' },
-  email: { name: 'E-Mail', dark: '#ffd166', light: '#b87400', shape: 'diamond', r: '1px' },
-  url: { name: 'Webseite', dark: '#a0c4ff', light: '#2b7fc0', shape: 'round-tag', r: '3px 8px 3px 8px' },
-  domain: { name: 'Domain', dark: '#f78fb3', light: '#b0407e', shape: 'hexagon', r: '4px' },
-  key: { name: 'Schlüssel', dark: '#ff9f68', light: '#c2410c', shape: 'star', r: '1px' },
-  tracker: { name: 'Tracker-ID', dark: '#c9a0ff', light: '#7c3aed', shape: 'vee', r: '1px' },
-  token: { name: 'DNS-Token', dark: '#b8c0d8', light: '#6b7280', shape: 'tag', r: '1px' },
+  username: { name: 'Benutzername', dark: '#7fb0e0', light: '#2f6aa3', shape: 'ellipse', r: '50%' },
+  account: { name: 'Konto', dark: '#7fcfa0', light: '#2f7d57', shape: 'round-rectangle', r: '3px' },
+  email: { name: 'E-Mail', dark: '#e3b341', light: '#a56d0a', shape: 'diamond', r: '1px' },
+  url: { name: 'Webseite', dark: '#a0c4e8', light: '#4a7fb0', shape: 'round-tag', r: '3px 8px 3px 8px' },
+  domain: { name: 'Domain', dark: '#d49ac8', light: '#8e4a82', shape: 'hexagon', r: '4px' },
+  key: { name: 'Schlüssel', dark: '#f0925f', light: '#b8531f', shape: 'star', r: '1px' },
+  tracker: { name: 'Tracker-ID', dark: '#c2b2a0', light: '#7a6650', shape: 'vee', r: '1px' },
+  token: { name: 'DNS-Token', dark: '#a2afb9', light: '#708090', shape: 'tag', r: '1px' },
+};
+const CLUSTER_COLORS = ['#f0925f', '#7fb0e0', '#7fcfa0', '#d49ac8', '#e3b341', '#a0c4e8', '#c2b2a0', '#a2afb9'];
+const SEEDS = {
+  username: { name: 'Benutzername', ph: 'z. B. alice', help: 'Sucht das Konto bei GitHub, GitLab und auf rund 300 weiteren Plattformen und folgt den Angaben in den Profilen.' },
+  email: { name: 'E-Mail', ph: 'z. B. alice@example.org', help: 'Findet verifizierte Konten über Gravatar und leitet Benutzername und eigene Domain ab.' },
+  domain: { name: 'Domain', ph: 'z. B. example.org', help: 'Liest die Webseite, DNS-Token, Zertifikate und Registrierungsdaten und findet Tracker-IDs.' },
+  url: { name: 'Webseite', ph: 'z. B. https://example.org/about', help: 'Liest Profil-Links (rel="me"), Kontaktadressen und Tracker-IDs der Seite.' },
 };
 const theme = () => document.documentElement.dataset.theme;
 const tcol = (t) => TYPES[t]?.[theme()] || '#888';
 
-const CLUSTER_COLORS = ['#ff7a45', '#4cc9f0', '#80ed99', '#f78fb3', '#ffd166', '#a0c4ff', '#c9a0ff', '#b8c0d8'];
-
-const st = { tunnel: null, caseId: null, cursor: { n: 0, e: 0 }, token: 0, cy: null, min: 0.3, hidden: new Set(),
-  clusters: false, layoutAt: 0, cases: [], current: null, tunnelTimer: 0, wasOk: false,
-  feed: [], sources: {}, sort: { k: 'conf', dir: -1 }, q: '', tableOpen: false, tableTimer: 0 };
+const st = { tunnel: null, caseId: null, cursor: { n: 0, e: 0 }, token: 0, cy: null, min: 0.3, hidden: new Set(), clusters: false, layoutAt: 0,
+  tunnelTimer: 0, wasOk: false, feed: [], sources: {}, sort: { k: 'conf', dir: -1 }, q: '', tab: 'netz', fitted: false, needFit: false,
+  pending: null, actionsKey: '', seed: 'username', lastStatus: null };
 
 // localStorage kann fehlen oder werfen (z. B. in eingebetteten Ansichten): dann ohne Merken weiterarbeiten
 function store(k, v) {
@@ -42,14 +47,13 @@ function store(k, v) {
 
 function setTheme(t, remember) {
   document.documentElement.dataset.theme = t;
-  $('#theme-text').textContent = t === 'dark' ? 'Dunkel' : 'Hell';
+  $('#theme-text').textContent = t === 'dark' ? 'Thema: Dunkel' : 'Thema: Hell';
   if (remember) store('theme', t);
   if (st.cy) st.cy.style(styleSheet());
   document.querySelectorAll('.type').forEach((b) => b.style.setProperty('--c', tcol(b.dataset.t)));
   renderTable();
 }
 setTheme(store('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
-
 
 async function api(path, opt = {}) {
   const r = await fetch('/api' + path, opt);
@@ -77,7 +81,7 @@ function renderTunnel() {
   chip.dataset.state = t.ok ? 'ok' : t.has_conf ? 'wait' : 'bad';
   $('#tunnel-text').textContent = t.ok ? `Mullvad · ${where || t.info?.ip || 'verbunden'}` : t.has_conf ? 'Verbinde …' : 'Kein Tunnel';
   $('#gate').hidden = t.ok;
-  $('#app').hidden = !t.ok;
+  if (!t.ok) showView(null);
   const info = $('#vpn-info');
   info.replaceChildren(...(t.ok ? [['IP', t.info.ip], ['Standort', where], ['Server', t.info.server]] : [['Status', t.error || 'Kein VPN geladen']])
     .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v || '–')]));
@@ -87,7 +91,7 @@ function renderTunnel() {
   $('#gate-remove').hidden = !t.has_conf;
   if (t.has_conf && !t.ok && t.error && t.error !== 'Verbinde ...') $('#gate-error').textContent = `Noch nicht bestätigt: ${t.error}`;
   else if (!$('#gate-error').dataset.sticky) $('#gate-error').textContent = '';
-  if (t.ok && !st.wasOk) enterApp();
+  if (t.ok && !st.wasOk) { initGraph(); route(); }
   st.wasOk = t.ok;
 }
 
@@ -127,35 +131,66 @@ function togglePop(force, instant) {
 }
 const closePop = (instant) => togglePop(false, instant);
 
-/* ---------- Faelle ---------- */
+/* ---------- Ansichten: #faelle, #neu, #fall/<id>/netz|funde|verlauf ---------- */
 
-async function loadCases() {
-  st.cases = await api('/cases');
-  const list = $('#cases');
-  list.replaceChildren(...st.cases.map((c) => {
-    const acts = el('div', { class: 'acts' });
-    if (c.id === st.caseId) {
-      if (['paused', 'budget'].includes(c.status)) acts.append(el('button', { class: 'btn', type: 'button', onclick: (e) => { e.stopPropagation(); resume(c.id); } }, 'Fortsetzen'));
-      acts.append(el('a', { class: 'btn', href: `/api/cases/${c.id}/export`, onclick: (e) => e.stopPropagation() }, 'Export'));
-      acts.append(confirmButton('Löschen', 'Wirklich?', () => removeCase(c.id)));
-    }
-    return el('li', { class: 'case', 'aria-current': String(c.id === st.caseId), tabindex: '0', onclick: () => openCase(c.id),
-      onkeydown: (e) => { if (e.key === 'Enter') openCase(c.id); } },
-      el('b', {}, c.title), el('small', {}, `${STATUS[c.status] || c.status} · ${new Date(c.created_at * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`), acts);
-  }));
-  $('#empty').hidden = !!st.caseId;
+function showView(name) {
+  for (const v of ['cases', 'new', 'case']) $(`#v-${v}`).hidden = v !== name;
 }
 
-function confirmButton(label, ask, action) {
-  let timer;
-  const b = el('button', { class: 'btn danger', type: 'button' }, label);
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (b.dataset.armed) { clearTimeout(timer); action(); return; }
-    b.dataset.armed = '1'; b.textContent = ask;
-    timer = setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 3000);
+function route() {
+  if (!st.tunnel?.ok) return;
+  closePop(true);
+  const h = location.hash.slice(1);
+  const m = h.match(/^fall\/([a-f0-9]{12})(?:\/(netz|funde|verlauf))?$/);
+  if (m) return showCase(m[1], m[2] || 'netz');
+  leaveCase();
+  if (h === 'neu') showNew(); else showCases();
+}
+window.addEventListener('hashchange', route);
+
+/* ---------- Faelle ---------- */
+
+async function showCases() {
+  showView('cases');
+  try {
+    const list = await api('/cases');
+    $('#cases').replaceChildren(...list.map((c) => el('li', {}, el('a', { href: `#fall/${c.id}/netz` },
+      el('b', {}, c.title),
+      el('small', {}, `${new Date(c.created_at * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} · Tiefe ${c.max_depth} · max. ${fmt.format(c.budget)} Abfragen`),
+      el('span', { class: 'badge', 'data-s': c.status }, STATUS[c.status] || c.status)))));
+    $('#cases-empty').hidden = list.length > 0;
+  } catch (e) { $('#cases-empty').hidden = true; }
+}
+
+/* ---------- Neue Suche ---------- */
+
+function showNew() {
+  showView('new');
+  $('#form-error').textContent = '';
+  setSeed(st.seed);
+  $('#seed-value').focus();
+}
+
+function setSeed(type) {
+  st.seed = type;
+  const d = SEEDS[type];
+  $('#seed-value').placeholder = d.ph;
+  $('#seed-help').textContent = d.help;
+  document.querySelectorAll('#seed-types button').forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.t === type)); b.tabIndex = b.dataset.t === type ? 0 : -1; });
+}
+
+function setupForm() {
+  const box = $('#seed-types');
+  box.append(...Object.entries(SEEDS).map(([t, d]) => el('button', { type: 'button', role: 'radio', 'data-t': t, onclick: () => setSeed(t) }, d.name)));
+  box.addEventListener('keydown', (e) => {
+    const keys = Object.keys(SEEDS), i = keys.indexOf(st.seed);
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    setSeed(keys[(i + d + keys.length) % keys.length]);
+    box.querySelector(`[data-t="${st.seed}"]`).focus();
   });
-  return b;
+  $('#seed-form').addEventListener('submit', startCase);
 }
 
 async function startCase(ev) {
@@ -165,44 +200,87 @@ async function startCase(ev) {
   const value = $('#seed-value').value.trim();
   if (!value) return;
   try {
-    const { id } = await api('/cases', json('POST', { seeds: [{ type: $('#seed-type').value, value }], max_depth: +$('#depth').value, budget: +$('#budget').value }));
-    await openCase(id);
+    const { id } = await api('/cases', json('POST', { seeds: [{ type: st.seed, value }], max_depth: +$('#depth').value, budget: +$('#budget').value }));
+    $('#seed-value').value = '';
+    location.hash = `#fall/${id}/netz`;
   } catch (e) { err.textContent = e.message; }
 }
 
+/* ---------- Fall ---------- */
+
+function leaveCase() {
+  st.token++; st.caseId = null;
+  closeDrawer(true);
+  if (st.cy) st.cy.elements().remove();
+}
+
+function showCase(id, tab) {
+  showView('case');
+  if (st.caseId !== id) {
+    st.caseId = id; st.token++;
+    st.cursor = { n: 0, e: 0 }; st.feed = []; st.sources = {}; st.fitted = false; st.actionsKey = ''; st.lastStatus = null;
+    st.cy.elements().remove();
+    closeDrawer(true);
+    $('#c-title').textContent = '…'; $('#run-state').textContent = '';
+    $('#c-actions').replaceChildren(); $('#empty').hidden = false;
+    loop(st.token);
+  }
+  setTab(tab);
+}
+
+function setTab(tab) {
+  st.tab = tab;
+  for (const [t, p] of [['netz', 'p-net'], ['funde', 'p-tbl'], ['verlauf', 'p-log']]) {
+    $(`#${p}`).hidden = t !== tab;
+    const a = $(`#tab-${t}`);
+    a.href = `#fall/${st.caseId}/${t}`;
+    t === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  }
+  $('#strip').href = `#fall/${st.caseId}/verlauf`;
+  if (tab === 'netz') {
+    st.cy.resize();
+    if (st.needFit) fitView();
+    if (st.pending) { const n = st.cy.getElementById(st.pending); st.pending = null; if (n.nonempty()) { n.select(); showNode(n, true); st.cy.center(n); } }
+  }
+  if (tab === 'funde') renderTable();
+}
+
+function confirmButton(label, ask, action) {
+  let timer;
+  const b = el('button', { class: 'btn small danger', type: 'button' }, label);
+  b.addEventListener('click', () => {
+    if (b.dataset.armed) { clearTimeout(timer); action(); return; }
+    b.dataset.armed = '1'; b.textContent = ask;
+    timer = setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 3000);
+  });
+  return b;
+}
+
 async function resume(id) {
-  try { await api(`/cases/${id}/resume`, { method: 'POST' }); openCase(id, true); } catch (e) { $('#form-error').textContent = e.message; }
+  try { await api(`/cases/${id}/resume`, { method: 'POST' }); st.token++; loop(st.token); } catch (e) { alert(e.message); }
 }
 
 async function removeCase(id) {
   await api(`/cases/${id}`, { method: 'DELETE' });
-  if (id === st.caseId) { st.caseId = null; st.token++; resetGraph(); $('#progress').hidden = true; $('#table-btn').hidden = true; toggleTable(false, true); closeDrawer(true); }
-  loadCases();
-}
-
-async function openCase(id, keep) {
-  st.caseId = id; st.token++;
-  $('#table-btn').hidden = false;
-  if (!keep) { resetGraph(); closeDrawer(true); }
-  await loadCases();
-  loop(st.token);
+  location.hash = '#faelle';
 }
 
 async function loop(token) {
   if (token !== st.token) return;
+  const id = st.caseId;
   let live = true;
   try {
-    const g = await api(`/cases/${st.caseId}/graph?n=${st.cursor.n}&e=${st.cursor.e}`);
+    const g = await api(`/cases/${id}/graph?n=${st.cursor.n}&e=${st.cursor.e}`);
     if (token !== st.token) return;
     addToGraph(g);
     collect(g);
     st.cursor = { n: g.n, e: g.e };
-    const s = await api(`/cases/${st.caseId}`);
+    const s = await api(`/cases/${id}`);
     if (token !== st.token) return;
     renderStatus(s);
     live = ['running', 'new'].includes(s.status);
     if (!live && !st.fitted && st.cy.nodes().nonempty()) { st.fitted = true; layout(true); }
-    if (!live && !g.nodes.length && !g.edges.length) { loadCases(); refreshClusters(); return; }
+    if (!live && !g.nodes.length && !g.edges.length) { refreshClusters(); return; }
     if (g.nodes.length || g.edges.length) { applyFilters(); updateLabels(); updateTypeChips(); if (st.clusters) refreshClusters(); }
   } catch (e) { setTimeout(() => loop(token), 3000); return; }
   setTimeout(() => loop(token), live ? 1000 : 300);
@@ -219,20 +297,29 @@ function collect(g) {
 
 function renderStatus(s) {
   const c = s.counts, pct = Math.min(100, Math.round((c.requests / s.budget) * 100));
-  $('#progress').hidden = false;
+  $('#c-title').textContent = s.title;
   const state = $('#run-state');
   state.textContent = STATUS[s.status] || s.status;
   state.dataset.s = s.status;
+  // Aktionen nur bei Statuswechsel neu bauen, damit die zweistufige Loeschen-Schaltflaeche stehen bleibt
+  const key = s.id + s.status;
+  if (key !== st.actionsKey) {
+    st.actionsKey = key;
+    $('#c-actions').replaceChildren(...[
+      ['paused', 'budget'].includes(s.status) ? el('button', { class: 'btn small', type: 'button', onclick: () => resume(s.id) }, 'Fortsetzen') : null,
+      el('a', { class: 'btn small', href: `/api/cases/${s.id}/export` }, 'Export'),
+      confirmButton('Löschen', 'Wirklich?', () => removeCase(s.id))].filter(Boolean));
+  }
   $('#nums').replaceChildren(...[['nodes', 'Knoten'], ['edges', 'Verbindungen'], ['open', 'offen']]
     .map(([k, l]) => el('div', {}, el('b', {}, fmt.format(c[k])), el('span', {}, l))));
-  $('#meter-fill').style.width = pct + '%';
-  $('.meter').setAttribute('aria-valuenow', String(pct));
+  for (const f of ['#meter-fill', '#strip-fill']) $(f).style.width = pct + '%';
+  $('.meter.big').setAttribute('aria-valuenow', String(pct));
   $('#meter-text').textContent = `${fmt.format(c.requests)} von ${fmt.format(s.budget)} Abfragen`;
-  $('#sources').replaceChildren(...Object.entries(st.sources).sort((a, b) => b[1] - a[1])
-    .map(([k, n]) => el('span', {}, k, el('b', {}, fmt.format(n)))));
-  $('#feed').replaceChildren(...st.feed.slice(-12).reverse().map((f) => el('li', {}, el('span', {}, f.text), el('small', {}, `${f.via} · ${f.conf.toFixed(2)}`))));
-  $('#errors').replaceChildren(...(c.errors ? [el('details', {}, el('summary', {}, `${fmt.format(c.errors)} Fehler`),
-    el('ul', {}, s.errors.map((x) => el('li', {}, `${x.source}: ${x.msg} (${x.entity})`))))] : []));
+  $('#strip-text').textContent = `${fmt.format(c.nodes)} Knoten · ${fmt.format(c.edges)} Verbindungen · ${fmt.format(c.requests)} / ${fmt.format(s.budget)}`;
+  $('#sources').replaceChildren(...Object.entries(st.sources).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('span', {}, k, el('b', {}, fmt.format(n)))));
+  $('#feed').replaceChildren(...st.feed.slice(-30).reverse().map((f) => el('li', {}, el('span', {}, f.text), el('small', {}, `${f.via} · ${f.conf.toFixed(2)}`))));
+  $('#errors').replaceChildren(...(c.errors ? [el('div', { class: 'card' }, el('details', {}, el('summary', {}, `${fmt.format(c.errors)} Fehler`),
+    el('ul', {}, s.errors.map((x) => el('li', {}, `${x.source}: ${x.msg} (${x.entity})`)))))] : []));
 }
 
 /* ---------- Graph ---------- */
@@ -245,14 +332,14 @@ function styleSheet() {
     { selector: 'node', style: { 'background-color': (n) => tcol(n.data('type')), shape: (n) => TYPES[n.data('type')]?.shape || 'ellipse',
       width: (n) => 16 + Math.min(18, n.degree() * 2), height: (n) => 16 + Math.min(18, n.degree() * 2),
       label: '', color: ink, 'font-size': 11, 'text-valign': 'bottom', 'text-margin-y': 5, 'text-wrap': 'ellipsis', 'text-max-width': 130,
-      'text-background-color': bg, 'text-background-opacity': 0.8, 'text-background-padding': 2, 'text-background-shape': 'roundrectangle',
+      'text-background-color': bg, 'text-background-opacity': 0.85, 'text-background-padding': 2, 'text-background-shape': 'roundrectangle',
       'border-width': 0, 'transition-property': 'opacity', 'transition-duration': 120 } },
     { selector: 'node.lbl, node.hov', style: { label: 'data(label)' } },
     { selector: 'node[cl]', style: { 'border-width': 3, 'border-color': (n) => CLUSTER_COLORS[n.data('cl') % CLUSTER_COLORS.length] } },
     { selector: 'node[depth = 0]', style: { 'font-weight': 'bold', 'border-width': 3, 'border-color': ink } },
     { selector: 'edge', style: { width: (e) => 1 + 3 * e.data('conf'), 'line-color': css('--edge'), opacity: (e) => 0.25 + 0.65 * e.data('conf'),
       'line-style': (e) => (e.data('conf') < 0.5 ? 'dashed' : 'solid'), 'curve-style': 'bezier', 'transition-property': 'opacity', 'transition-duration': 120 } },
-    { selector: ':selected', style: { 'overlay-color': css('--accent'), 'overlay-opacity': 0.25, 'overlay-padding': 7 } },
+    { selector: ':selected', style: { 'overlay-color': css('--accent'), 'overlay-opacity': 0.2, 'overlay-padding': 7 } },
     { selector: '.dim', style: { opacity: 0.12 } },
     { selector: '.gone', style: { display: 'none' } },
   ];
@@ -292,13 +379,6 @@ function initGraph() {
   st.cy.on('tap', (e) => { if (e.target === st.cy) closeDrawer(); });
 }
 
-function resetGraph() {
-  st.cursor = { n: 0, e: 0 };
-  st.feed = []; st.sources = {}; st.fitted = false;
-  if (st.cy) st.cy.elements().remove();
-  $('#empty').hidden = !!st.caseId;
-}
-
 function label(n) {
   const v = n.value;
   const s = n.type === 'url' ? v.replace(/^https?:\/\//, '') : n.type === 'key' ? v.slice(0, 16) + '…' : v;
@@ -330,12 +410,12 @@ function addToGraph(g) {
   for (const f of fresh) {
     const node = cy.getElementById(f.data.id);
     const nb = node.neighborhood('node').filter((x) => x.id() !== node.id() && x.scratch('placed'));
-    const base = nb.nonempty() ? nb[0].position() : { x: cy.width() / 2, y: cy.height() / 2 };
+    const base = nb.nonempty() ? nb[0].position() : { x: 300, y: 200 };
     node.position({ x: base.x + (unit(f.data.id, 1) - 0.5) * 80, y: base.y + (unit(f.data.id, 2) - 0.5) * 80 });
     node.scratch('placed', true);
   }
   if (fresh.length || edges.length) layout(cy.nodes().length === fresh.length);
-  $('#empty').hidden = cy.nodes().nonempty() || !!st.caseId;
+  $('#empty').hidden = cy.nodes().nonempty();
 }
 
 function layout(first) {
@@ -347,14 +427,14 @@ function layout(first) {
   if (first) fitView();
 }
 
-// Passt das Netz in den freien Bereich rechts neben den Karten ein, ohne kleine Faelle riesig aufzuziehen
+// Kleine Faelle werden nicht riesig aufgezogen; ist der Reiter verborgen, passiert es beim Einblenden
 function fitView() {
   const cy = st.cy;
-  cy.fit(undefined, 80);
+  if (!$('#cy').offsetWidth) { st.needFit = true; return; }
+  st.needFit = false;
+  cy.resize();
+  cy.fit(undefined, 60);
   if (cy.zoom() > 1) { cy.zoom(1); cy.center(); }
-  // freier Bereich: rechts neben den Karten links, links neben der Tabelle, unterhalb der Filterleiste
-  const leftW = $('#app').classList.contains('collapsed') ? 0 : 332, rightW = st.tableOpen ? 456 : 0;
-  cy.panBy({ x: (leftW - rightW) / 2, y: 28 });
   updateLabels();
 }
 
@@ -395,7 +475,7 @@ function updateTypeChips() {
 function setupTools() {
   const box = $('#types');
   for (const [t, d] of Object.entries(TYPES)) {
-    const b = el('button', { class: 'type', type: 'button', 'aria-pressed': 'true', }, el('i'), d.name);
+    const b = el('button', { class: 'type', type: 'button', 'aria-pressed': 'true', hidden: true }, el('i'), d.name);
     b.dataset.t = t;
     b.style.setProperty('--c', tcol(t));
     b.style.setProperty('--r', d.r);
@@ -404,7 +484,6 @@ function setupTools() {
       off ? st.hidden.add(t) : st.hidden.delete(t);
       b.setAttribute('aria-pressed', String(!off));
       applyFilters();
-      renderTable();
     });
     box.append(b);
   }
@@ -413,7 +492,6 @@ function setupTools() {
     st.min = +e.target.value;
     $('#min-out').textContent = st.min.toFixed(2);
     applyFilters();
-    renderTable();
     clearTimeout(timer);
     timer = setTimeout(refreshClusters, 250);
   });
@@ -434,7 +512,7 @@ function showNode(node, instant) {
     el('h2', {}, `Verbindungen (${links.length})`),
     el('ul', { class: 'links' }, links.map((e) => {
       const other = e.source().id() === node.id() ? e.target() : e.source();
-      return el('li', { onclick: () => { other.select(); st.cy.animate({ center: { eles: other }, duration: 0 }); showNode(other, true); } },
+      return el('li', { onclick: () => { other.select(); st.cy.center(other); showNode(other, true); } },
         el('b', {}, other.data('value')),
         el('small', {}, `${e.data('rel')} · ${e.data('via')} · Vertrauen ${e.data('conf').toFixed(2)}`),
         e.data('evidence') ? el('small', {}, e.data('evidence')) : null);
@@ -442,7 +520,6 @@ function showNode(node, instant) {
   focusNode(node);
   drawer.classList.toggle('instant', !!instant);
   drawer.classList.add('open');
-  $('#app').classList.add('has-drawer');
   drawer.setAttribute('aria-hidden', 'false');
 }
 
@@ -450,12 +527,11 @@ function closeDrawer(instant) {
   const drawer = $('#drawer');
   drawer.classList.toggle('instant', !!instant);
   drawer.classList.remove('open');
-  $('#app').classList.remove('has-drawer');
   drawer.setAttribute('aria-hidden', 'true');
   if (st.cy) { st.cy.elements(':selected').unselect(); clearFocus(); }
 }
 
-/* ---------- Fundtabelle ---------- */
+/* ---------- Funde ---------- */
 
 function rows() {
   return st.cy.nodes().not('.gone').map((n) => {
@@ -466,78 +542,46 @@ function rows() {
 }
 
 function renderTable() {
-  if (!st.tableOpen || !st.cy) return;
+  if (st.tab !== 'funde' || !st.cy || !st.caseId) return;
   const q = st.q.toLowerCase(), { k, dir } = st.sort;
   const all = rows(), list = all.filter((r) => !q || `${r.value} ${r.type} ${r.src}`.toLowerCase().includes(q))
     .sort((a, b) => (typeof a[k] === 'number' ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]), 'de')) * dir);
   $('#tbl-count').textContent = `${fmt.format(list.length)} von ${fmt.format(all.length)}`;
-  document.querySelectorAll('#table th').forEach((th) => {
+  document.querySelectorAll('#p-tbl th').forEach((th) => {
     const on = th.querySelector('button').dataset.k === k;
     on ? th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending') : th.removeAttribute('aria-sort');
   });
-  const pick = (r) => { r.n.select(); showNode(r.n, true); st.cy.animate({ center: { eles: r.n }, duration: 0 }); };
+  const pick = (r) => { st.pending = r.n.id(); location.hash = `#fall/${st.caseId}/netz`; };
   $('#tbl-body').replaceChildren(...list.slice(0, 500).map((r) => {
     const tr = el('tr', { tabindex: '0', onclick: () => pick(r), onkeydown: (e) => { if (e.key === 'Enter') pick(r); } },
-      el('td', { title: r.value }, r.value, el('small', {}, r.src)), el('td', {}, el('i'), r.type), el('td', { class: 'num' }, r.conf.toFixed(2)),
-      el('td', { class: 'num' }, String(r.deg)));
+      el('td', { title: r.value }, r.value), el('td', {}, el('i'), r.type), el('td', { class: 'num' }, r.conf.toFixed(2)),
+      el('td', { class: 'num' }, String(r.deg)), el('td', {}, r.src));
     tr.querySelector('i').style.setProperty('--c', tcol(r.t));
     return tr;
   }));
 }
 
-function toggleTable(force, instant) {
-  const sheet = $('#table'), open = force ?? !st.tableOpen;
-  st.tableOpen = open;
-  sheet.classList.toggle('instant', !!instant);
-  sheet.classList.toggle('open', open);
-  sheet.setAttribute('aria-hidden', String(!open));
-  $('#table-btn').setAttribute('aria-pressed', String(open));
-  $('#app').classList.toggle('has-sheet', open);
-  if (st.cy) fitView();
-  renderTable();
-}
-
-function setLeft(collapsed, instant) {
-  const app = $('#app');
-  app.classList.toggle('instant', !!instant);
-  app.classList.toggle('collapsed', collapsed);
-  $('#left-open').hidden = !collapsed;
-  $('#left-close').setAttribute('aria-expanded', String(!collapsed));
-  store('left', collapsed ? 'closed' : 'open');
-  if (st.cy) fitView();
-}
-
 function setupTable() {
-  $('#left-close').addEventListener('click', () => setLeft(true));
-  $('#left-open').addEventListener('click', () => setLeft(false));
-  $('#table-btn').addEventListener('click', () => toggleTable());
   let t;
   $('#tbl-q').addEventListener('input', (e) => { st.q = e.target.value; clearTimeout(t); t = setTimeout(renderTable, 120); });
-  document.querySelectorAll('#table th button').forEach((b) => b.addEventListener('click', () => {
-    st.sort = { k: b.dataset.k, dir: st.sort.k === b.dataset.k ? -st.sort.dir : (b.dataset.k === 'value' || b.dataset.k === 'type' || b.dataset.k === 'src' ? 1 : -1) };
+  document.querySelectorAll('#p-tbl th button').forEach((b) => b.addEventListener('click', () => {
+    st.sort = { k: b.dataset.k, dir: st.sort.k === b.dataset.k ? -st.sort.dir : (['value', 'type', 'src'].includes(b.dataset.k) ? 1 : -1) };
     renderTable();
   }));
   // waehrend der Suche neue Funde nachladen, ohne bei jedem Takt neu zu zeichnen
-  setInterval(() => { if (st.tableOpen && st.caseId) renderTable(); }, 2000);
+  setInterval(renderTable, 2000);
 }
 
 /* ---------- Start ---------- */
 
-function enterApp() {
-  initGraph(); loadCases();
-  setLeft((store('left') || (innerWidth < 900 ? 'closed' : 'open')) === 'closed', true);
-}
-
 document.addEventListener('keydown', (e) => {
-  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-  if (e.key === '/' && !typing && st.wasOk) { e.preventDefault(); $('#seed-value').focus(); }
-  if (e.key === 'Escape') { closeDrawer(true); closePop(true); if (st.tableOpen) toggleTable(false, true); }  // Tastatur: ohne Animation
+  if (e.key === 'Escape') { closeDrawer(true); closePop(true); }  // Tastatur: ohne Animation
 });
 document.addEventListener('click', (e) => { if (!e.target.closest('.bar-right')) closePop(); });
-$('#seed-form').addEventListener('submit', startCase);
 $('#drawer-close').addEventListener('click', () => closeDrawer());
+$('#theme-btn').addEventListener('click', () => setTheme(theme() === 'dark' ? 'light' : 'dark', true));
 setupGate();
+setupForm();
 setupTools();
 setupTable();
-$('#theme-btn').addEventListener('click', () => setTheme(theme() === 'dark' ? 'light' : 'dark', true));
 pollTunnel();

@@ -57,7 +57,14 @@ Gleiche Dinge ergeben denselben Knoten. Derselbe SSH-Schlüssel auf GitHub und G
 
 ## Oberfläche
 
-Das Netz füllt die Fläche, Bedienung liegt in Karten. Beschriftet werden nur Startknoten, stark verbundene Knoten, die Auswahl mit Nachbarn und (bei Zoom) alle; Rest der Auswahl wird abgedimmt. „Tabelle“ listet alle Funde sortier- und filterbar, links zeigt der Fortschritt Budget, Quellen und die letzten Funde. Hell/Dunkel folgt dem System und lässt sich umschalten (wird im Browser gemerkt). Es werden keine Web-Schriften geladen, nur Systemschriften.
+Theme „Modern Minimalist“ (Anthrazit, Schiefergrau, Hellgrau; Systemschrift DejaVu Sans, keine Web-Schriften). Hell/Dunkel folgt dem System und lässt sich umschalten.
+
+Drei Ansichten, jeweils per Adresse erreichbar (`#faelle`, `#neu`, `#fall/<id>/netz|funde|verlauf`):
+- **Fälle:** Liste aller Suchen mit Status; „Neue Suche“ führt zum Formular (Art des Startwerts, Startwert, unter „Erweitert“ Tiefe und Abfragen).
+- **Netz:** Graph mit Filterleiste (Vertrauen, Typen, Cluster) und Detailkarte. Beschriftet werden nur Startknoten, stark verbundene Knoten, die Auswahl samt Nachbarn und bei Zoom alle; der Rest wird abgedimmt.
+- **Funde:** sortier- und filterbare Tabelle, ein Klick springt zum Knoten im Netz. **Verlauf:** Fortschritt, Budget, Treffer pro Quelle, letzte Funde, Fehler.
+
+`python -m scripts.build_preview OUT.html` baut eine einzelne Seite mit Beispieldaten zum Ansehen ohne Backend.
 
 ## Entwicklung
 

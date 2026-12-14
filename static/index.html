@@ -3,29 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="light dark">
 <title>Verknüpfungs-Netz</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<div class="bar-right float">
-  <button id="table-btn" class="chip" type="button" aria-pressed="false" aria-controls="table" hidden>Tabelle</button>
-  <button id="theme-btn" class="chip" type="button" aria-label="Farbschema wechseln"><span id="theme-text">Dunkel</span></button>
-  <button id="tunnel-chip" class="chip" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="vpn-pop">
-    <span id="tunnel-dot" class="dot"></span><span id="tunnel-text">Prüfe Tunnel …</span>
-  </button>
-  <div id="vpn-pop" class="pop" role="dialog" aria-label="VPN" aria-hidden="true">
-    <dl id="vpn-info"></dl>
-    <div class="row">
-      <label class="btn" for="vpn-replace">Datei ersetzen</label>
-      <input id="vpn-replace" class="sr" type="file" accept=".conf,text/plain">
-      <button id="vpn-delete" class="btn danger" type="button">Löschen</button>
+<header class="top">
+  <a class="brand" href="#faelle">Verknüpfungs-Netz</a>
+  <div class="bar-right">
+    <button id="theme-btn" class="btn quiet" type="button" aria-label="Farbschema wechseln"><span id="theme-text">Hell</span></button>
+    <button id="tunnel-chip" class="btn quiet" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="vpn-pop">
+      <span id="tunnel-dot" class="dot"></span><span id="tunnel-text">Prüfe Tunnel …</span>
+    </button>
+    <div id="vpn-pop" class="pop" role="dialog" aria-label="VPN" aria-hidden="true">
+      <dl id="vpn-info"></dl>
+      <div class="row">
+        <label class="btn" for="vpn-replace">Datei ersetzen</label>
+        <input id="vpn-replace" class="sr" type="file" accept=".conf,text/plain">
+        <button id="vpn-delete" class="btn danger" type="button">Löschen</button>
+      </div>
     </div>
   </div>
-</div>
+</header>
 
-<main id="gate" hidden>
-  <section class="card">
+<main id="gate" class="page" hidden>
+  <section class="card narrow">
     <h1>Zuerst der Tunnel</h1>
     <p class="lede">Jede Abfrage läuft durch Mullvad. Ohne bestätigten Tunnel startet nichts, und es gibt keinen Weg daran vorbei.</p>
     <label id="drop" class="drop" for="vpn-file">
@@ -44,84 +46,110 @@
   </section>
 </main>
 
-<main id="app" hidden>
-  <div id="cy"></div>
-  <div id="empty" class="empty"><p>Noch kein Fall. Gib links einen Startwert ein. Das Tool fragt öffentliche Quellen ab und verbindet die Funde zu einem Netz.</p></div>
+<!-- 1. Fälle -->
+<main id="v-cases" class="page" hidden>
+  <div class="column">
+    <div class="pagehead">
+      <div><h1>Fälle</h1><p class="lede">Jede Suche ist ein Fall mit eigenem Netz. Alles bleibt in diesem Container.</p></div>
+      <a class="btn primary" href="#neu">Neue Suche</a>
+    </div>
+    <ul id="cases" class="caselist"></ul>
+    <div id="cases-empty" class="empty-box" hidden>
+      <p><b>Noch keine Fälle.</b></p>
+      <p class="muted">Starte mit einem Benutzernamen, einer E-Mail-Adresse, einer Domain oder einer Webseite. Das Tool fragt öffentliche Quellen ab und verbindet die Funde zu einem Netz.</p>
+      <a class="btn primary" href="#neu">Erste Suche starten</a>
+    </div>
+  </div>
+</main>
 
-  <button id="left-open" class="chip" type="button" aria-expanded="false" aria-controls="left" aria-label="Seitenleiste ausklappen" hidden>›</button>
-  <div id="left" class="left">
-    <section class="panel">
-      <form id="seed-form" autocomplete="off">
-        <div class="head"><h1>Verknüpfungs-Netz</h1>
-          <button id="left-close" class="icon-btn" type="button" aria-expanded="true" aria-controls="left" aria-label="Seitenleiste einklappen">‹</button></div>
-        <label>Startwert
-          <div class="seed">
-            <select id="seed-type" aria-label="Typ">
-              <option value="username">Benutzername</option>
-              <option value="email">E-Mail</option>
-              <option value="domain">Domain</option>
-              <option value="url">Webseite</option>
-            </select>
-            <input id="seed-value" type="text" maxlength="200" placeholder="z. B. alice" spellcheck="false" required>
-          </div>
+<!-- 2. Neue Suche -->
+<main id="v-new" class="page" hidden>
+  <form id="seed-form" class="card narrow" autocomplete="off">
+    <a class="back" href="#faelle">‹ Fälle</a>
+    <h1>Neue Suche</h1>
+    <fieldset class="seg-field">
+      <legend>Wonach suchst du?</legend>
+      <div id="seed-types" class="seg" role="radiogroup" aria-label="Art des Startwerts"></div>
+    </fieldset>
+    <label>Startwert
+      <input id="seed-value" type="text" maxlength="200" spellcheck="false" required>
+    </label>
+    <p id="seed-help" class="hint"></p>
+    <details class="adv">
+      <summary>Erweitert</summary>
+      <div class="two">
+        <label>Tiefe
+          <select id="depth"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+          <small>Schritte vom Startwert: 1 = nur direkte Funde, 3 = Funde der Funde der Funde.</small>
         </label>
-        <div class="two">
-          <label>Tiefe
-            <select id="depth"><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
-          </label>
-          <label>Abfragen (max.)
-            <input id="budget" type="number" min="50" max="5000" step="50" value="1500">
-          </label>
-        </div>
-        <button class="btn primary" type="submit">Suche starten</button>
-        <p id="form-error" class="error" role="alert"></p>
-      </form>
-    </section>
-    <section id="progress" class="panel" hidden>
-      <h2>Fortschritt <span id="run-state" class="state"></span></h2>
-      <div class="nums" id="nums"></div>
-      <div class="meter" role="progressbar" aria-label="Abfragen" aria-valuemin="0" aria-valuemax="100"><i id="meter-fill"></i></div>
-      <small id="meter-text" class="muted"></small>
-      <div id="sources" class="sources"></div>
-      <h2>Letzte Funde</h2>
-      <ul id="feed" class="feed" aria-live="off"></ul>
-      <div id="errors"></div>
-    </section>
-    <section class="panel">
-      <h2>Fälle</h2>
-      <ul id="cases" class="cases"></ul>
-    </section>
+        <label>Abfragen (max.)
+          <input id="budget" type="number" min="50" max="5000" step="50" value="1500">
+          <small>Obergrenze für Anfragen. Die Maigret-Suche zählt mit 300.</small>
+        </label>
+      </div>
+    </details>
+    <button class="btn primary wide" type="submit">Suche starten</button>
+    <p id="form-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<!-- 3. Fall -->
+<main id="v-case" class="casepage" hidden>
+  <div class="casebar">
+    <a class="back" href="#faelle">‹ Fälle</a>
+    <div class="ctitle"><b id="c-title"></b><span id="run-state" class="state"></span></div>
+    <nav class="tabs" aria-label="Ansicht"><a id="tab-netz" href="#">Netz</a><a id="tab-funde" href="#">Funde</a><a id="tab-verlauf" href="#">Verlauf</a></nav>
+    <div id="c-actions" class="actions"></div>
   </div>
 
-  <aside id="drawer" class="drawer panel" aria-hidden="true">
-    <button id="drawer-close" class="icon" type="button" aria-label="Schließen">×</button>
-    <div id="drawer-body"></div>
-  </aside>
-
-  <section id="table" class="sheet panel" aria-label="Funde" aria-hidden="true">
-    <div class="sheet-head">
-      <h2>Funde <span id="tbl-count" class="muted"></span></h2>
-      <input id="tbl-q" type="text" placeholder="Filtern …" aria-label="Funde filtern" spellcheck="false">
+  <section id="p-net" class="pane">
+    <div class="filters">
+      <label class="slider">Vertrauen ≥ <output id="min-out">0.30</output>
+        <input id="min-conf" type="range" min="0" max="1" step="0.05" value="0.3">
+      </label>
+      <div id="types" class="types" role="group" aria-label="Knotentypen"></div>
+      <label class="check"><input id="cluster-on" type="checkbox"> Cluster</label>
+      <button id="fit" class="btn small" type="button">Einpassen</button>
     </div>
-    <div class="sheet-scroll"><table>
-      <thead><tr>
-        <th scope="col"><button type="button" data-k="value">Fund</button></th>
-        <th scope="col"><button type="button" data-k="type">Typ</button></th>
-        <th scope="col" class="num"><button type="button" data-k="conf">Vertrauen</button></th>
-        <th scope="col" class="num"><button type="button" data-k="deg">Verb.</button></th>
-      </tr></thead>
-      <tbody id="tbl-body"></tbody>
-    </table></div>
+    <div class="canvas">
+      <div id="cy"></div>
+      <div id="empty" class="empty"><p>Die Suche läuft. Sobald es Funde gibt, erscheinen sie hier.</p></div>
+      <a id="strip" class="strip" href="#"><span id="strip-text"></span><i class="meter"><b id="strip-fill"></b></i></a>
+      <aside id="drawer" class="drawer" aria-hidden="true">
+        <button id="drawer-close" class="icon" type="button" aria-label="Schließen">×</button>
+        <div id="drawer-body"></div>
+      </aside>
+    </div>
   </section>
 
-  <div id="tools" class="tools panel">
-    <label class="slider">Vertrauen ≥ <output id="min-out">0.30</output>
-      <input id="min-conf" type="range" min="0" max="1" step="0.05" value="0.3">
-    </label>
-    <div id="types" class="types" role="group" aria-label="Knotentypen"></div>
-    <label class="check"><input id="cluster-on" type="checkbox"> Cluster</label>
-    <button id="fit" class="btn" type="button">Einpassen</button>
-  </div>
+  <section id="p-tbl" class="pane scroll" hidden>
+    <div class="column wide">
+      <div class="tblhead"><h2>Funde <span id="tbl-count" class="muted"></span></h2>
+        <input id="tbl-q" type="text" placeholder="Filtern …" aria-label="Funde filtern" spellcheck="false"></div>
+      <div class="card flush"><table>
+        <thead><tr>
+          <th scope="col"><button type="button" data-k="value">Fund</button></th>
+          <th scope="col"><button type="button" data-k="type">Typ</button></th>
+          <th scope="col" class="num"><button type="button" data-k="conf">Vertrauen</button></th>
+          <th scope="col" class="num"><button type="button" data-k="deg">Verb.</button></th>
+          <th scope="col"><button type="button" data-k="src">Quellen</button></th>
+        </tr></thead>
+        <tbody id="tbl-body"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="p-log" class="pane scroll" hidden>
+    <div class="column">
+      <div class="card"><h2>Fortschritt</h2>
+        <div class="nums" id="nums"></div>
+        <div class="meter big" role="progressbar" aria-label="Abfragen" aria-valuemin="0" aria-valuemax="100"><b id="meter-fill"></b></div>
+        <small id="meter-text" class="muted"></small></div>
+      <div class="card"><h2>Quellen</h2><div id="sources" class="sources"></div></div>
+      <div class="card"><h2>Letzte Funde</h2><ul id="feed" class="feed"></ul></div>
+      <div id="errors"></div>
+    </div>
+  </section>
 </main>
 <script src="/static/vendor/cytoscape.min.js"></script>
 <script src="/static/app.js"></script>

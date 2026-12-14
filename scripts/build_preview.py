@@ -9,7 +9,6 @@ import asyncio
 import json
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 async def collect():
     import os
-    from tests import demo_server as d  # noqa: F401  (setzt DB, Tunnel und Beispiel-Sammler)
+    import tests.demo_server  # noqa: F401,E402  (setzt DB, Tunnel und Beispiel-Sammler)
     from app import main
     from fastapi.testclient import TestClient
     os.environ.setdefault("PREVIEW", "1")
@@ -58,7 +57,7 @@ def build(out: Path):
     cy = (ROOT / "static/vendor/cytoscape.min.js").read_text()
     js = (ROOT / "static/app.js").read_text()
     html = html.replace('<link rel="stylesheet" href="/static/app.css">', f"<style>{css}</style>")
-    html = html.replace("<title>Verknüpfungs-Netz</title>", '<title>Verknüpfungs-Netz (Vorschau)</title>\n<meta name="claude:search" content="Vorschau einer Oberfläche zum Verknüpfen öffentlicher Konten und Quellen als Netz. Zeigt ein erfundenes Beispiel mit Benutzername, Konten, Domain und Schlüsseln, eine Fundtabelle und einen Fortschrittsbereich. Dunkles Kartenlayout mit Hell/Dunkel-Umschalter; Netzwerkgraph, Knotenübersicht, OSINT-Dashboard.">')
+    html = html.replace("<title>Verknüpfungs-Netz</title>", '<title>Verknüpfungs-Netz (Vorschau)</title>\n<meta name="claude:search" content="Vorschau einer Oberfläche zum Verknüpfen öffentlicher Konten und Quellen als Netz. Zeigt ein erfundenes Beispiel mit Benutzername, Konten, Domain und Schlüsseln, eine Fundtabelle und einen Fortschrittsbereich. Schlichtes Anthrazit-Design mit Hell/Dunkel-Umschalter, Fallliste, Netz-, Funde- und Verlauf-Ansicht; Netzwerkgraph, Knotenübersicht, Dashboard.">')
     html = re.sub(r'<script src="/static/vendor/cytoscape.min.js"></script>\s*<script src="/static/app.js"></script>',
                   lambda m: SHIM % json.dumps(data) + f"\n<script>{cy}</script>\n<script>{js}</script>", html)
     out.write_text(html)
