@@ -8,7 +8,7 @@ services:
     init: true
     user: "10001:10001"
     environment:
-      UI_FORWARD: app:8000
+      UI_FORWARD: ${UI_FORWARD:-app:8000}   # Coolify: voller Containername von app, z. B. app-abc123:8000
     volumes: ["vpn:/vpn:ro"]
     networks: [internal, coolify]
     read_only: true
@@ -21,6 +21,7 @@ services:
     build: .
     init: true
     environment:
+      PROXY_URL: ${PROXY_URL:-socks5h://tunnel:1080}   # Coolify: voller Containername von tunnel, z. B. socks5h://tunnel-abc123:1080
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # optional, siehe .env.example
       BASIC_AUTH: ${BASIC_AUTH:-}        # benutzer:passwort. Gesetzt: jeder Host erlaubt, aber nur mit Passwort. Leer: nur localhost
     volumes: ["vpn:/vpn", "data:/data"]
