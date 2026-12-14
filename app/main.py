@@ -1,5 +1,8 @@
 import asyncio
+import base64
+import os
 import re
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -47,10 +50,22 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """Schutz vor fremden Webseiten im selben Browser (DNS-Rebinding, CSRF): nur Host und Origin 'localhost'."""
-    if _hostname(request.headers.get("host", "")) not in LOCAL_HOSTS:
+    hosts = LOCAL_HOSTS | {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
+    if _hostname(request.headers.get("host", "")) not in hosts:
         return PlainTextResponse("Host nicht erlaubt", status_code=403)
+    if hosts != LOCAL_HOSTS:  # erreichbar ueber eine Domain: ohne Passwort wird nichts ausgeliefert
+        want = os.environ.get("BASIC_AUTH", "")
+        if ":" not in want:
+            return PlainTextResponse("ALLOWED_HOSTS ist gesetzt, aber BASIC_AUTH (benutzer:passwort) fehlt", status_code=403)
+        got = request.headers.get("authorization", "")
+        try:
+            ok = got.startswith("Basic ") and secrets.compare_digest(base64.b64decode(got[6:]), want.encode())
+        except ValueError:
+            ok = False
+        if not ok:
+            return PlainTextResponse("Anmeldung erforderlich", status_code=401, headers={"WWW-Authenticate": 'Basic realm="osint"'})
     origin = request.headers.get("origin")
-    if request.method not in ("GET", "HEAD") and origin and _hostname(re.sub(r"^https?://", "", origin)) not in LOCAL_HOSTS:
+    if request.method not in ("GET", "HEAD") and origin and _hostname(re.sub(r"^https?://", "", origin)) not in hosts:
         return PlainTextResponse("Origin nicht erlaubt", status_code=403)
     resp = await call_next(request)
     # sha256: das <style>, das Cytoscape 3.35.1 beim Start einfuegt. Bei einem Versionswechsel neu bestimmen.

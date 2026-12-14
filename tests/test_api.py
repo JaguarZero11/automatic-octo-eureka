@@ -62,3 +62,18 @@ def test_oversized_upload_is_rejected_before_it_is_read_fully(client):
 def test_seed_values_that_could_alter_urls_are_rejected(client, tunnel_ok):
     for seed in [{"type": "username", "value": "a/../b"}, {"type": "username", "value": "a?x"}, {"type": "domain", "value": "evil.com/x"}]:
         assert client.post("/api/cases", json={"seeds": [seed]}).status_code == 422
+
+
+def test_domain_access_needs_password(client, monkeypatch):
+    import base64
+    monkeypatch.setenv("ALLOWED_HOSTS", "osint.example.org")
+    h = {"host": "osint.example.org"}
+    assert client.get("/api/vpn", headers=h).status_code == 403  # Domain erlaubt, aber kein BASIC_AUTH gesetzt
+    monkeypatch.setenv("BASIC_AUTH", "me:secret")
+    assert client.get("/api/vpn", headers=h).status_code == 401
+    bad = {**h, "authorization": "Basic " + base64.b64encode(b"me:wrong").decode()}
+    assert client.get("/api/vpn", headers=bad).status_code == 401
+    good = {**h, "authorization": "Basic " + base64.b64encode(b"me:secret").decode()}
+    assert client.get("/api/vpn", headers=good).status_code == 200
+    assert client.get("/api/vpn", headers={**good, "host": "evil.example"}).status_code == 403
+    assert client.put("/api/vpn", content="x", headers={**good, "origin": "https://evil.example"}).status_code == 403
