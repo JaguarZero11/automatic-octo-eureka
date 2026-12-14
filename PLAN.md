@@ -1,225 +1,138 @@
-# Projektplan: OSINT-Netzwerk-Tool (Arbeitstitel)
+# Projektplan v2: Verknüpfungs-Netz (Account-Linking)
 
-Hausarbeit, Schwerpunkt: **ein Tool bauen**. Das Tool sammelt öffentliche Informationen zu einer Person aus mehreren Quellen, verknüpft die Funde und zeigt sie als interaktives Netzwerk im Browser.
-
-| Entscheidung | Wahl |
-|---|---|
-| Ziele | Personen (die Einwilligung regelt der Autor selbst, außerhalb des Tools) |
-| Quellen | Benutzernamen-Suche, E-Mail, offizielle APIs, eigene Domain/Website |
-| Stack | Python, FastAPI, SQLite, Cytoscape.js |
-| Oberfläche | Web-App mit Eingabe und Live-Graph |
-| Rahmen | mehr als 2 Monate, Python und APIs sind bekannt |
-
----
+Hausarbeit, Schwerpunkt **ein Tool bauen**. Das Tool verbindet Konten und Merkmale aus öffentlichen Quellen zu einem Netzwerk und misst, welche harmlosen Signale Pseudonyme verraten.
 
 ## 1. Ziel und Forschungsfrage
 
-**Leitfrage für die Arbeit:**
-> Wie lassen sich verstreute öffentliche Spuren einer Person automatisiert zu einem Netzwerk verknüpfen, und wie zuverlässig sind die so entstehenden Verbindungen?
+> Welche öffentlich sichtbaren Signale reichen aus, um pseudonyme Konten plattformübergreifend derselben Person zuzuordnen, und wie zuverlässig ist das?
 
-Der Kern ist nicht das Abfragen, denn das können Tools wie Sherlock schon. Neu ist der **Graph mit Herkunft und Vertrauenswert** an jeder Kante. Daran lässt sich in der Arbeit messen und diskutieren, was das Tool leistet.
+Der Beitrag ist nicht das Abfragen (das können Sherlock & Co.), sondern: **Graph mit Beleg und gelerntem Vertrauenswert je Kante, Auswertung nach Ebenen und eine Rangliste, welche Ebene am meisten verrät.**
 
-**Muss das Tool können (MVP):**
-1. Startwert eingeben: Benutzername, E-Mail oder Domain.
-2. Passende Sammler laufen automatisch und liefern neue Funde.
-3. Neue Funde werden wieder als Startwert genutzt, bis zu einer festen Tiefe (Standard 2).
-4. Gleiche Dinge aus verschiedenen Quellen werden zu einem Knoten zusammengeführt.
-5. Der Graph erscheint live im Browser; ein Klick auf Knoten oder Kante zeigt Quelle, Zeitpunkt und Rohdaten.
-6. Ein Fall lässt sich speichern, exportieren (JSON) und vollständig löschen.
+## 2. Entscheidungen
 
-**Bewusst nicht im MVP:** Login und Mehrbenutzerbetrieb, Scraping hinter Logins, Bilderkennung, KI-Auswertung, Neo4j. Das alles kann im Ausblick-Kapitel stehen.
-
----
-
-## 2. Datenmodell (das Herzstück)
-
-Alles ist entweder ein **Knoten** (Entity) oder eine **Kante** (Relation). Jede Kante weiß, woher sie kommt.
-
-```
-Entity
-  id          : str   # deterministisch, z. B. "email:max@example.org"
-  type        : str   # username | email | account | domain | ip | url | name | org | location
-  value       : str   # normalisiert (klein geschrieben, ohne Leerzeichen)
-  attrs       : JSON  # z. B. Avatar-URL, Bio, Erstellungsdatum
-  first_seen  : datetime
-
-Relation
-  src, dst    : Entity.id
-  type        : str   # has_account | links_to | registered_by | resolves_to | same_avatar | mentions ...
-  source      : str   # welcher Sammler, z. B. "github_api"
-  evidence    : str   # URL oder API-Antwort-Ausschnitt
-  confidence  : float # 0..1
-  seen_at     : datetime
-
-Case
-  id, title, created_at, seeds: [Entity.id], max_depth
-```
-
-**Warum deterministische IDs:** Wenn GitHub und Gravatar beide `max@example.org` liefern, entsteht automatisch derselbe Knoten. Das ist die ganze Verknüpfungslogik der ersten Stufe, ohne zusätzlichen Code.
-
-**Vertrauenswert (confidence), Faustregeln:**
-| Fund | Wert |
+| Thema | Entscheidung |
 |---|---|
-| Plattform-API bestätigt direkt (Profil nennt Website) | 0.9 |
-| Benutzername existiert auf Plattform X | 0.5 (gleicher Name ≠ gleiche Person) |
-| Gleicher Avatar-Hash auf zwei Konten | 0.8 |
-| Gleicher Klarname, sonst nichts | 0.3 |
+| Fokus | Account-Linking über viele Ebenen (Abschnitt 5) |
+| Betrieb | Docker; **Mullvad-WireGuard-Datei ist Pflicht** (Abschnitt 3) |
+| Stack | Python, FastAPI, SQLite (Fall-Modus), DuckDB/Parquet (Korpus-Modus, geplant), Cytoscape.js |
+| Oberfläche | Web-App, Design nach Emil Kowalskis Regeln (ease-out unter 300 ms, kein Animieren häufiger Aktionen) |
+| Einwilligung | regelt der Autor außerhalb des Tools; wird in der Arbeit dokumentiert |
+| Leak-Daten | **nicht genutzt** (Abschnitt 6) |
 
-Mehrere unabhängige Quellen für dieselbe Verbindung erhöhen den Wert: `1 - Π(1 - c_i)`. Das ist eine Zeile Code und eine schöne Formel für die Arbeit.
+## 3. Architektur: Tunnel als Pflicht
 
----
+```
+Browser ─► tunnel (wireproxy, WireGuard) ─► app (FastAPI)     Netz "internal": keine Route ins Internet
+                 └────► Mullvad ─► Internet                    alle Abfragen, auch DNS (socks5h)
+```
 
-## 3. Quellen (Sammler)
+- Der App-Container erreicht das Internet **nur** über den SOCKS5-Proxy des Tunnel-Containers. Das ist ein Kill-Switch durch Aufbau, nicht durch Disziplin.
+- `app/net.py` baut als einziges Modul HTTP-Clients; ein Test verbietet Netzwerk-Imports überall sonst.
+- Prüfung über Mullvads Verbindungs-Check vor jedem Lauf und alle 30 s. Tunnel weg → Lauf pausiert, fortsetzbar.
+- Upload-Prüfung der `.conf`: feste Feldliste, kein `PostUp`/`PreUp`, `AllowedIPs` mit `0.0.0.0/0`, Rechte `0600`, nie geloggt.
+- Lokale Oberfläche: Host- und Origin-Prüfung (DNS-Rebinding/CSRF), CSP ohne externe Ziele, Fremddaten nur als `textContent`.
+- Browser-Verkehr läuft nicht im Tunnel. Deshalb lädt die Seite nichts von außen.
 
-Jeder Sammler ist **eine Python-Funktion**: Eingabe ist ein Entity, Ausgabe eine Liste neuer Entities und Relations. Es gibt keine Klassenhierarchie; ein Dict `{entity_type: [sammler, ...]}` reicht als Registry.
+## 4. Datenmodell
 
-| Sammler | Eingabe | Liefert | Technik / Hinweis |
+- **Knoten** (`username`, `account`, `email`, `url`, `domain`, `key`, …) mit deterministischer ID nach Normalisierung. Gleiche Dinge aus zwei Quellen sind automatisch derselbe Knoten.
+- **Kanten**: `rel`, Quelle, Beleg-URL, Vertrauenswert 0..1, Zeitpunkt. Rohantworten bleiben pro Fall gespeichert, damit sich Sammler später **ohne neue Abfrage** neu auswerten lassen.
+- **Konten** sind `plattform:handle`; die stabile Plattform-ID (`uid`) steht als Attribut, damit Umbenennungen später zusammengeführt werden (Ebene 24).
+- Niedrig-spezifische Werte (Ort, Firma) werden **Attribute, keine Knoten**, sonst entstehen Hubs wie „Berlin“, die alles verbinden.
+- `expand=false` für Knoten, die gespeichert, aber nicht weiter abgefragt werden (z. B. Schlüssel, schwache Namenstreffer).
+
+## 5. Suchebenen
+
+Stufen nach Tiefe: **T0** exakt, **T1** unscharf und seltenheitsgewichtet, **T2** technische Metadaten, **T3** statistisches Verhalten, **T4** Struktur und Zeit gekoppelt. ✅ = gebaut, ◐ = teilweise, ○ = geplant.
+
+| # | Ebene | Stufe | Stand |
 |---|---|---|---|
-| `username_check` | username | account auf Plattform X | Seitenliste aus dem Projekt **WhatsMyName** (JSON, offene Lizenz), HTTP-Status oder Text prüfen |
-| `github_api` | username | Name, Blog-URL, Firma, Ort, Twitter-Name, Organisationen | REST-API, mit Token 5.000 Anfragen pro Stunde |
-| `gitlab_api`, `keybase_api` | username | Profil, verknüpfte Konten | öffentliche APIs; Keybase-Beweise haben hohen Vertrauenswert |
-| `reddit_api` | username | Kontoalter, Karma, verlinkte Profile | OAuth-App nötig |
-| `gravatar` | email | Avatar, Profil, verknüpfte Konten | Hash der E-Mail, keine Anmeldung nötig |
-| `hibp` | email | Namen der Datenlecks, in denen die Adresse vorkommt | kostenpflichtiger API-Key; nur Lecknamen, keine Passwörter |
-| `email_domain` | email | domain | Teil nach dem `@`; Freemail-Anbieter ignorieren |
-| `rdap_whois` | domain | Registrar, Datum, ggf. Halter | RDAP statt WHOIS (JSON); Halterdaten in der EU meist geschwärzt |
-| `dns` | domain | ip, MX, TXT | `dnspython` |
-| `crtsh` | domain | Subdomains | Zertifikats-Logs von crt.sh |
-| `website_links` | url | Links zu Social Media, E-Mails im Impressum | `httpx` + `selectolax`; robots.txt beachten |
+| 1 | Benutzername (Varianten, Seltenheit) | T1 | ◐ Treffer ohne Seltenheitsmodell |
+| 2 | Anzeigename (unscharf) | T1 | ○ |
+| 3 | E-Mail / Gravatar-Hash | T0 | ◐ Gravatar-Profil |
+| 4 | SSH-Schlüssel, PGP-Fingerprint | T0 | ◐ SSH (GitHub, GitLab) |
+| 5 | Selbstverknüpfung (`rel="me"`, Keybase, Bluesky-Domain) | T0 | ◐ `rel="me"`, JSON-LD |
+| 6 | Gemeinsame URLs | T0 | ✅ |
+| 7 | Avatar (Wahrnehmungs-Hash) | T1 | ○ |
+| 8 | Bio-Text | T1 | ○ |
+| 9, 10 | Ort, Kontoalter | T1 | ○ (als Attribute vorhanden) |
+| 11 | Git-Commits (Autor, Zeitzone) | T2 | ◐ Commit-Adressen |
+| 12 | Website-Infrastruktur (Tracking-IDs, Hoster) | T2 | ○ |
+| 13, 14 | Paket-Register, Software-Spuren | T2 | ○ |
+| 15 | Aktivitätszeiten | T3 | ○ |
+| 16 | Schreibstil (Stilometrie) | T3 | ○ |
+| 17, 18 | Sprache, Interessen | T3 | ○ |
+| 19 | Soziale Überschneidung (Follower) | T4 | ○ |
+| 20, 21 | Interaktionen, Koautoren | T4 | ○ |
+| 22, 23 | Historie, Umbenennungen | T4 | ○ |
+| 24 | Stabile Plattform-IDs | T0 | ◐ als Attribut |
+| 25 | Migrations-/Alias-Links (Mastodon `moved`, Bluesky-Handle-Verlauf, Keyoxide) | T0 | ○ |
+| 26 | E-Mail-Teil vor dem `@` als Benutzername | T1 | ✅ |
+| 27 | Dokument-Metadaten (PDF/Office/EXIF) | T2 | ○ optional |
+| 28 | Website-Fingerabdrücke (Favicon, Zertifikat, Nameserver, ASN) | T2 | ○ |
+| 29 | Code-Stilometrie (Caliskan-Islam et al. 2015) | T3 | ○ |
+| 30 | Commit-Stil und Zeitzonen-Verlauf (Sommerzeit) | T3 | ○ |
+| 31 | Aktivitäts-Übergabe, zeitliche Kopplung | T4 | ○ |
+| 32 | Semantische Einbettungen (Bio, Beiträge) | T3 | ○ |
+| 33 | Seltene gemeinsame Objekte (IDF-gewichtet) | T4 | ○ |
+| 34 | Graph-Abgleich mit Startpunkten (seed-and-extend) | T4 | ○ |
+| 35 | Öffentliche Archive (Mailinglisten, Wikipedia) | T4 | ○ |
+| 36, 37 | Wallet-Adressen, öffentliche Register | T1 | ○ optional, nur öffentliche Personen |
+| 38 | Negativ-Filter (Standardavatare, Allerweltsnamen) | T1 | ○ |
 
-**Bewusst ausgeschlossen:** Tricks über Passwort-Zurücksetzen-Formulare (wie bei Holehe), Scraping gegen die Nutzungsbedingungen (z. B. Instagram, LinkedIn) und gekaufte Datenbanken. Begründung für die Arbeit: rechtlich angreifbar und nicht reproduzierbar.
+Nur zum Diskutieren, nicht bauen: Ortsbestimmung aus Fotos, Rückschlüsse auf das Privatleben, Abgleich mit Leak-Inhalten.
 
-Abhängigkeiten: `fastapi`, `uvicorn`, `httpx`, `dnspython`, `selectolax`. SQLite ist in Python eingebaut. Mehr ist nicht nötig.
+## 6. Betriebsarten und Daten
 
----
+**Fall-Modus** (gebaut): einzelne Person, Live-Graph, Abfragen durch den Tunnel.
 
-## 4. Ablauf (Pipeline)
+**Korpus-Modus** (geplant): Training und Auswertung auf großen **öffentlichen Datensätzen mit bekannter Wahrheit**. Die Dumps lädst du selbst herunter und legst sie in einen Ordner; der Importer liest nur lokale Dateien (der App-Container hat ohnehin kein Internet).
 
-```
-Startwert ─► Warteschlange ─► passende Sammler (parallel, asyncio)
-                 ▲                      │
-                 │      neue Entities (Tiefe+1 ≤ max_depth, noch nicht gesehen)
-                 └──────────────────────┘
-                                        │
-                                        ▼
-                         SQLite (upsert) ─► WebSocket ─► Browser-Graph
-```
+| Quelle | Wahrheit für Paare |
+|---|---|
+| Wikidata-Dump (CC0) | von der Community gepflegte Kontoverknüpfungen öffentlicher Personen |
+| Stack-Exchange-Dump (CC BY-SA) | Profil verlinkt das GitHub-Konto |
+| GH Archive / Software Heritage | Commit-Autoren, Zeitzonen, Umbenennungen |
+| Common Crawl | `rel="me"`-Links und Impressen im großen Maßstab |
+| OpenAlex / ORCID, SNAP | Koautoren-Netz, Graph-Abgleich |
 
-- **Breitensuche** mit `seen`-Menge: kein Knoten wird doppelt abgefragt.
-- **Tiefenlimit** (Standard 2) gegen Explosion; der Benutzername-Check allein liefert schnell 50+ Konten.
-- **Rate-Limit pro Quelle:** ein `asyncio.Semaphore` pro Host genügt.
-- **Cache:** gleiche Anfrage innerhalb von 24 h → Antwort aus SQLite statt erneut abfragen. Das schont APIs und macht Demos reproduzierbar.
-- **Fehler** eines Sammlers werden gespeichert und in der Oberfläche angezeigt, brechen aber den Lauf nicht ab.
+Lizenzen und Nutzungsbedingungen sind pro Quelle noch zu prüfen.
 
----
+**Warum keine Leak-Datenbanken:** Beschaffen und Nutzen kann strafbar sein (in Deutschland u. a. § 202d StGB, Datenhehlerei; keine Rechtsberatung), die Daten bleiben personenbezogen, sie machen aus dem Verknüpfen von Pseudonymen ein Dossier samt Zugangsdaten, sie sind nicht reproduzierbar und für die Forschungsfrage nicht nötig. Zulässig und geplant: **Have I Been Pwned** liefert nur die *Namen* der Datenlecks einer E-Mail (kein Inhalt, keine Passwörter), nur für Adressen, die abgefragt werden dürfen.
 
-## 5. Backend (FastAPI)
+## 7. Methodik
 
-| Methode | Pfad | Zweck |
-|---|---|---|
-| `POST` | `/cases` | Fall anlegen mit Startwerten und Tiefe, Lauf starten |
-| `GET` | `/cases/{id}/graph` | ganzer Graph als Cytoscape-JSON |
-| `WS` | `/cases/{id}/live` | neue Knoten/Kanten während des Laufs |
-| `POST` | `/cases/{id}/expand` | einen Knoten manuell weiter aufklappen |
-| `GET` | `/cases/{id}/export` | JSON-Export (für Anhang / Gephi-Konvertierung) |
-| `DELETE` | `/cases/{id}` | Fall samt allen Daten löschen |
+1. **Gelernter, kalibrierter Score** statt `1 − Π(1 − cᵢ)` (setzt unabhängige Signale voraus). Logistische Regression als Baseline, Gradient Boosting zum Vergleich, danach Platt/isotonische Kalibrierung. Kalibrierungskurve als Abbildung.
+2. **Kandidatensuche (Blocking)** statt n² Paare: Namensvarianten, Avatar-Hash, gemeinsame URLs.
+3. **Schwere negative Paare** („Namensvettern“: gleicher Name, verschiedene Personen) und realistisches Verhältnis; Auswertung mit Precision-Recall, nicht nur ROC.
+4. **Keine Label-Leckage:** beim Verstecken des Links dürfen Profil-URL und Bio die Antwort nicht enthalten; Aufteilung in Training/Test **nach Personen**.
+5. **Clustering** mit Correlation Clustering und Ausschlussregeln statt transitiver Hülle (A≈B, B≈C ⇏ A≈C). Aktuell: einfache Komponenten ab einem Schwellwert.
+6. **Zeit im Modell:** Kanten mit „gültig von/bis“ und „beobachtet am“.
+7. **Erklärbarkeit:** SHAP-Werte pro Kante; das Modell darf „weiß nicht“ ausgeben.
+8. **Ablation:** Ebene für Ebene weglassen und die Verschlechterung messen → Rangliste der Ebenen (Hauptergebnis).
+9. **Gegenprobe / Selbst-Audit:** wie gut hält jede Ebene gegen bewusste Gegenmaßnahmen; Prüfmodus für die eigenen Konten.
+10. **Grenze der Aussage:** Quellen sind überwiegend Entwickler-Plattformen; Ergebnisse gelten nicht für die Allgemeinbevölkerung.
 
-Speicher: eine SQLite-Datei, drei Tabellen (`entities`, `relations`, `cases`) plus `cache`. Kein ORM nötig, `sqlite3` aus der Standardbibliothek reicht.
+## 8. Stand und nächste Schritte
 
-Läuft nur lokal (`127.0.0.1`). API-Keys stehen in einer `.env`, die in `.gitignore` steht.
+**Gebaut:** Docker-Aufbau mit Pflicht-Tunnel, VPN-Upload und -Prüfung, Datenmodell, Speicher, Pipeline (pausier- und fortsetzbar, Budget, Rate-Limit pro Host), Sammler (GitHub, GitLab, WhatsMyName, Gravatar, Webseite, Ableitung), Cluster, Web-Oberfläche, 42 Tests.
 
----
+**Nicht gebaut oder nicht geprüft:** Docker-Build und Netzisolation (kein Docker-Daemon in der Entwicklungsumgebung), echte Mullvad-Verbindung, echte Antworten der Quellen.
 
-## 6. Oberfläche (Cytoscape.js)
+1. Echter Lauf auf dem eigenen Rechner: Docker-Build, Mullvad-Datei, Netzisolations-Test (`docker compose exec app` darf keine direkte Verbindung aufbauen).
+2. Sammler gegen echte Antworten prüfen und Fixtures aus Mitschnitten ersetzen.
+3. Korpus-Modus: Importer für Wikidata und Stack Exchange, Paare mit bekannter Wahrheit.
+4. Seltenheitsmodell für Benutzernamen, Merkmale T1, Training, Ablation, Auswertung.
+5. Weitere Ebenen nach Plan, zuerst 24, 25, 7, 15, 30, 33, 34.
 
-Eine einzige HTML-Seite, kein Build-Schritt (Cytoscape.js per `<script>` einbinden):
-- Eingabefeld + Typauswahl + Tiefe → „Start“.
-- Graph mit Layout `cose` (oder Erweiterung `fcose`); Farbe = Knotentyp, Kantendicke = Vertrauenswert.
-- Seitenleiste beim Klick: Attribute, Quelle, Beweis-Link, Zeitpunkt.
-- Filter: Vertrauenswert-Regler (z. B. alles unter 0.5 ausblenden), Knotentypen ein/aus.
-- Knopf „Aufklappen“ an einem Knoten, „Export“, „Fall löschen“.
-- PNG-Export des Graphen über `cy.png()` für die Abbildungen in der Arbeit.
+## 9. Gliederung der Hausarbeit
 
----
+1. Einleitung, Forschungsfrage
+2. Grundlagen: OSINT, Entity Resolution, Graphen, verwandte Arbeiten (Perito 2011, Goga 2013/2015, Narayanan 2009/2012, Caliskan-Islam 2015)
+3. Recht und Ethik: DSGVO, Nutzungsbedingungen, Missbrauchspotenzial, Einwilligung und deren Dokumentation, Datensparsamkeit, Verzicht auf Leak-Daten
+4. Konzept und Umsetzung: Anforderungen, Tunnel, Datenmodell, Pipeline, Ebenen
+5. Evaluation: Korpus, Metriken, Ablation, Vergleich mit Sherlock/SpiderFoot
+6. Diskussion: Grenzen, Fehlverknüpfungen, Gegenmaßnahmen
+7. Fazit und Ausblick
 
-## 7. Projektstruktur
-
-```
-automatic-octo-eureka/
-├── PLAN.md
-├── README.md
-├── requirements.txt
-├── .env.example          # Namen der API-Keys, keine Werte
-├── app/
-│   ├── main.py           # FastAPI-Routen + WebSocket
-│   ├── pipeline.py       # Breitensuche, Rate-Limits, Cache
-│   ├── store.py          # SQLite, Upsert, Graph-Export
-│   ├── model.py          # Entity/Relation als dataclasses, ID-Normalisierung
-│   └── collectors/       # eine Datei pro Quelle
-│       ├── __init__.py   # Registry: {typ: [funktionen]}
-│       ├── username.py
-│       ├── github.py
-│       ├── email.py      # gravatar, hibp, domain
-│       └── domain.py     # rdap, dns, crtsh, website_links
-├── static/
-│   └── index.html        # UI + Cytoscape.js
-└── tests/
-    ├── fixtures/         # gespeicherte API-Antworten
-    └── test_*.py
-```
-
----
-
-## 8. Tests und Evaluation
-
-**Tests (pytest):**
-- Jeder Sammler gegen **gespeicherte Antworten** in `tests/fixtures/`, damit Tests ohne Internet laufen.
-- Normalisierung/IDs: `Max@Example.org ` und `max@example.org` ergeben denselben Knoten.
-- Vertrauenswert-Kombination und Tiefenlimit der Pipeline.
-
-**Evaluation für die Arbeit (Kapitel „Ergebnisse“):**
-- **Testpersonen:** 3–5 Freiwillige (oder du selbst) mit bekannter „Wahrheit“: Sie notieren vorher, welche Konten wirklich ihnen gehören.
-- **Messgrößen:** Precision und Recall der gefundenen Konten, jeweils mit und ohne Vertrauenswert-Filter. Dazu Laufzeit und Anzahl Anfragen pro Fall.
-- **Erwartetes Ergebnis zum Diskutieren:** Die Benutzernamen-Suche hat hohen Recall, aber schlechte Precision (Namensgleichheit). Der Vertrauenswert sollte das messbar verbessern. Das ist der Kernbeitrag.
-- **Vergleich:** dieselben Startwerte in Sherlock oder SpiderFoot; was findet dein Tool zusätzlich durch die Verknüpfung?
-
----
-
-## 9. Zeitplan (ca. 10 Wochen)
-
-| Woche | Arbeit | Ergebnis |
-|---|---|---|
-| 1 | Literatur, verwandte Tools ansehen (Maltego, SpiderFoot, Sherlock), Forschungsfrage festzurren | Gliederung, Kapitel 2 im Entwurf |
-| 2 | Datenmodell, SQLite-Store, Pipeline mit einem Dummy-Sammler, erste Tests | Graph als JSON aus der Kommandozeile |
-| 3 | Sammler `github`, `username_check` | erste echte Funde |
-| 4 | Sammler E-Mail (`gravatar`, `hibp`, Domain) und Domain (`rdap`, `dns`, `crtsh`) | alle Quellen da |
-| 5 | FastAPI-Routen, WebSocket, Cache, Rate-Limits | Backend fertig |
-| 6 | Oberfläche mit Cytoscape.js, Filter, Seitenleiste, Export | **MVP fertig** |
-| 7 | `website_links`, Avatar-Hash-Abgleich, Vertrauenswert-Kombination | Verknüpfungslogik fertig |
-| 8 | Evaluation mit Testpersonen, Messwerte, Abbildungen | Kapitel 5 |
-| 9 | Schreiben: Umsetzung, Diskussion, Ethik | Rohfassung komplett |
-| 10 | Puffer, Korrektur, README, Code aufräumen | Abgabe |
-
-Wenn die Zeit knapp wird, zuerst Woche 7 kürzen. Das MVP aus Woche 6 trägt die Arbeit allein.
-
----
-
-## 10. Gliederung der Hausarbeit (Vorschlag)
-
-1. **Einleitung**: Motivation, Forschungsfrage, Aufbau
-2. **Grundlagen**: OSINT-Begriff und -Zyklus, Graphen und Netzwerkanalyse, verwandte Tools
-3. **Recht und Ethik**: DSGVO (Art. 6 Rechtsgrundlage; Art. 9 bei sensiblen Daten; Forschungsprivileg Art. 89), Nutzungsbedingungen der Plattformen, Missbrauchspotenzial (Doxxing/Stalking), Einwilligung der Testpersonen, Datensparsamkeit
-4. **Konzept und Umsetzung**: Anforderungen, Datenmodell, Pipeline, Sammler, Oberfläche
-5. **Evaluation**: Testaufbau, Precision/Recall, Vergleich mit anderen Tools
-6. **Diskussion**: Grenzen (Namensgleichheit, API-Änderungen, geschwärzte WHOIS-Daten), Fehlverknüpfungen, Missbrauchsrisiko
-7. **Fazit und Ausblick**: Neo4j, weitere Quellen, Bildabgleich
-
-**Hinweis zu Kapitel 3:** Die Einwilligung regelst du außerhalb des Tools. Halte in der Arbeit trotzdem fest, *wie* du sie eingeholt hast (z. B. schriftlich, mit Umfang und Löschdatum) und dass die Testdaten danach gelöscht wurden. Prüfer fragen bei Personen-OSINT fast sicher danach.
-
----
-
-## 11. Erste Schritte
-
-1. Klären, ob deine Hochschule/dein Betreuer für Tests an Personen eine Ethik-Freigabe oder Einwilligungsformulare verlangt.
-2. API-Zugänge anlegen: GitHub-Token (kostenlos), Reddit-App (kostenlos), HIBP-Key (kostenpflichtig, optional).
-3. Woche 2 starten: `model.py`, `store.py`, `pipeline.py` mit Tests.
+Die Literaturangaben stammen aus dem Gedächtnis und sind vor dem Zitieren zu prüfen.

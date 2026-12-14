@@ -1,0 +1,3 @@
+fastapi~=0.168
+uvicorn~=0.54
+httpx[socks]~=0.29

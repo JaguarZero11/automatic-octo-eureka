@@ -1,0 +1,130 @@
+"""Webseite lesen: rel="me"-Links, Profil-Links, mailto, JSON-LD. Beachtet robots.txt."""
+import hashlib
+import json
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+from ..model import Link, ent
+from . import profiles
+
+UA_NAME = "research-tool"
+FREEMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "gmx.de", "gmx.net",
+            "web.de", "icloud.com", "me.com", "proton.me", "protonmail.com", "t-online.de", "freenet.de", "aol.com",
+            "posteo.de", "mailbox.org", "tutanota.com", "tuta.io"}
+GENERIC_LOCAL = {"info", "admin", "contact", "kontakt", "hello", "hallo", "mail", "office", "support", "noreply",
+                 "no-reply", "post", "webmaster", "team", "sales", "service"}
+
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.anchors: list[tuple[str, list[str]]] = []  # (href, rel-Liste)
+        self.title = ""
+        self._in_title = False
+        self._ld: list[str] | None = None
+        self.jsonld: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("a", "link") and a.get("href"):
+            self.anchors.append((a["href"], (a.get("rel") or "").lower().split()))
+        elif tag == "title":
+            self._in_title = True
+        elif tag == "script" and (a.get("type") or "").lower() == "application/ld+json":
+            self._ld = []
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag == "script" and self._ld is not None:
+            self.jsonld.append("".join(self._ld))
+            self._ld = None
+
+    def handle_data(self, data):
+        if self._in_title and len(self.title) < 200:
+            self.title += data
+        if self._ld is not None:
+            self._ld.append(data)
+
+
+def _walk(o):
+    if isinstance(o, dict):
+        yield o
+        for v in o.values():
+            yield from _walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _walk(v)
+
+
+def parse(html: str, base: str) -> dict:
+    p = Page()
+    try:
+        p.feed(html)
+    except Exception:  # kaputtes HTML ist normal
+        pass
+    me, links, mails, same_as, names = set(), set(), set(), set(), set()
+    for href, rel in p.anchors:
+        if href.startswith("mailto:"):
+            m = href[7:].split("?")[0].strip().lower()
+            if "@" in m:
+                mails.add(m)
+            continue
+        url = urljoin(base, href)
+        if not url.startswith(("http://", "https://")):
+            continue
+        (me if "me" in rel else links).add(url)
+    for blob in p.jsonld:
+        try:
+            data = json.loads(blob)
+        except ValueError:
+            continue
+        for o in _walk(data):
+            t = o.get("@type")
+            if t == "Person" or (isinstance(t, list) and "Person" in t):
+                if isinstance(o.get("name"), str):
+                    names.add(o["name"])
+                s = o.get("sameAs")
+                same_as.update([s] if isinstance(s, str) else [x for x in (s or []) if isinstance(x, str)])
+                if isinstance(o.get("email"), str):
+                    mails.add(o["email"].removeprefix("mailto:").lower())
+    return {"title": " ".join(p.title.split()), "me": me | same_as, "links": links, "mails": mails, "names": names}
+
+
+async def allowed(ctx, url: str) -> bool:
+    p = urlsplit(url)
+    r = await ctx.get(f"{p.scheme}://{p.netloc}/robots.txt", keep=50_000)
+    if r.status != 200:
+        return True
+    rp = RobotFileParser()
+    rp.parse(r.text.splitlines())
+    return rp.can_fetch(UA_NAME, url)
+
+
+async def website(e, ctx):
+    if e.type == "url":
+        url = e.value
+    elif e.type == "domain":
+        url = f"https://{e.value}/"
+    else:
+        return []
+    if not await allowed(ctx, url):
+        raise RuntimeError("robots.txt verbietet den Abruf")
+    r = await ctx.get(url, headers={"Accept": "text/html"})
+    if r.status != 200:
+        return []
+    d = parse(r.text, r.url)
+    src = ent(e.type, e.value, title=d["title"], person_name=next(iter(d["names"]), None),
+              page_hash=hashlib.sha256(r.text.encode()).hexdigest()[:16])
+    out = []
+    for u in d["me"]:  # Selbstverknuepfung: staerkstes Signal der Webseite
+        t = profiles.profile(u) or profiles.mastodon_like(u) or ent("url", u)
+        out.append(Link(src, t, "rel_me", 0.95, "website", r.url))
+    for u in d["links"]:  # nur bekannte Profile; beliebige Links waeren Rauschen
+        t = profiles.profile(u) or profiles.mastodon_like(u)
+        if t:
+            out.append(Link(src, t, "links_to", 0.6, "website", r.url))
+    for m in d["mails"]:
+        out.append(Link(src, ent("email", m), "page_email", 0.7, "website", r.url))
+    return out

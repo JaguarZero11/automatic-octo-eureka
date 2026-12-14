@@ -1,0 +1,41 @@
+# Der App-Container hat KEINE Route ins Internet (Netz "internal"). Er erreicht nur den SOCKS5-Proxy des
+# Tunnel-Containers, und der leitet alles durch WireGuard. Es gibt keinen Weg an Mullvad vorbei.
+name: osint
+services:
+  tunnel:
+    build: ./tunnel
+    init: true
+    user: "10001:10001"
+    ports: ["127.0.0.1:8000:8000"]   # Oberflaeche, nur lokal erreichbar
+    environment:
+      UI_FORWARD: app:8000
+    volumes: ["vpn:/vpn:ro"]
+    networks: [internal, egress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  app:
+    build: .
+    init: true
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # optional, siehe .env.example
+    volumes: ["vpn:/vpn", "data:/data"]
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [tunnel]
+    restart: unless-stopped
+
+networks:
+  internal:
+    internal: true
+  egress: {}
+
+volumes:
+  vpn: {}
+  data: {}

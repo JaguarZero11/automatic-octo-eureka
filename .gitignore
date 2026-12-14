@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+.env
+*.conf
+*.db
+data/
+vpn/
