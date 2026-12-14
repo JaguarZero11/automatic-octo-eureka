@@ -48,10 +48,12 @@
   <div id="cy"></div>
   <div id="empty" class="empty"><p>Noch kein Fall. Gib links einen Startwert ein. Das Tool fragt öffentliche Quellen ab und verbindet die Funde zu einem Netz.</p></div>
 
-  <div class="left">
+  <button id="left-open" class="chip" type="button" aria-expanded="false" aria-controls="left" aria-label="Seitenleiste ausklappen" hidden>›</button>
+  <div id="left" class="left">
     <section class="panel">
       <form id="seed-form" autocomplete="off">
-        <h1>Verknüpfungs-Netz</h1>
+        <div class="head"><h1>Verknüpfungs-Netz</h1>
+          <button id="left-close" class="icon-btn" type="button" aria-expanded="true" aria-controls="left" aria-label="Seitenleiste einklappen">‹</button></div>
         <label>Startwert
           <div class="seed">
             <select id="seed-type" aria-label="Typ">
@@ -107,7 +109,6 @@
         <th scope="col"><button type="button" data-k="type">Typ</button></th>
         <th scope="col" class="num"><button type="button" data-k="conf">Vertrauen</button></th>
         <th scope="col" class="num"><button type="button" data-k="deg">Verb.</button></th>
-        <th scope="col"><button type="button" data-k="src">Quellen</button></th>
       </tr></thead>
       <tbody id="tbl-body"></tbody>
     </table></div>

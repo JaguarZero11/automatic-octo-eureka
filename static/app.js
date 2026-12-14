@@ -33,17 +33,22 @@ const st = { tunnel: null, caseId: null, cursor: { n: 0, e: 0 }, token: 0, cy: n
   clusters: false, layoutAt: 0, cases: [], current: null, tunnelTimer: 0, wasOk: false,
   feed: [], sources: {}, sort: { k: 'conf', dir: -1 }, q: '', tableOpen: false, tableTimer: 0 };
 
+// localStorage kann fehlen oder werfen (z. B. in eingebetteten Ansichten): dann ohne Merken weiterarbeiten
+function store(k, v) {
+  try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; }
+}
+
 /* ---------- Farbschema: Standard = System, Wahl wird gemerkt ---------- */
 
 function setTheme(t, remember) {
   document.documentElement.dataset.theme = t;
   $('#theme-text').textContent = t === 'dark' ? 'Dunkel' : 'Hell';
-  if (remember) localStorage.setItem('theme', t);
+  if (remember) store('theme', t);
   if (st.cy) st.cy.style(styleSheet());
   document.querySelectorAll('.type').forEach((b) => b.style.setProperty('--c', tcol(b.dataset.t)));
   renderTable();
 }
-setTheme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+setTheme(store('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
 
 
 async function api(path, opt = {}) {
@@ -345,9 +350,11 @@ function layout(first) {
 // Passt das Netz in den freien Bereich rechts neben den Karten ein, ohne kleine Faelle riesig aufzuziehen
 function fitView() {
   const cy = st.cy;
-  cy.fit(undefined, 100);
+  cy.fit(undefined, 80);
   if (cy.zoom() > 1) { cy.zoom(1); cy.center(); }
-  cy.panBy({ x: 166, y: 0 });
+  // freier Bereich: rechts neben den Karten links, links neben der Tabelle, unterhalb der Filterleiste
+  const leftW = $('#app').classList.contains('collapsed') ? 0 : 332, rightW = st.tableOpen ? 456 : 0;
+  cy.panBy({ x: (leftW - rightW) / 2, y: 28 });
   updateLabels();
 }
 
@@ -471,8 +478,8 @@ function renderTable() {
   const pick = (r) => { r.n.select(); showNode(r.n, true); st.cy.animate({ center: { eles: r.n }, duration: 0 }); };
   $('#tbl-body').replaceChildren(...list.slice(0, 500).map((r) => {
     const tr = el('tr', { tabindex: '0', onclick: () => pick(r), onkeydown: (e) => { if (e.key === 'Enter') pick(r); } },
-      el('td', { title: r.value }, r.value), el('td', {}, el('i'), r.type), el('td', { class: 'num' }, r.conf.toFixed(2)),
-      el('td', { class: 'num' }, String(r.deg)), el('td', {}, r.src));
+      el('td', { title: r.value }, r.value, el('small', {}, r.src)), el('td', {}, el('i'), r.type), el('td', { class: 'num' }, r.conf.toFixed(2)),
+      el('td', { class: 'num' }, String(r.deg)));
     tr.querySelector('i').style.setProperty('--c', tcol(r.t));
     return tr;
   }));
@@ -485,12 +492,24 @@ function toggleTable(force, instant) {
   sheet.classList.toggle('open', open);
   sheet.setAttribute('aria-hidden', String(!open));
   $('#table-btn').setAttribute('aria-pressed', String(open));
-  $('#tools').classList.toggle('up', open);
   $('#app').classList.toggle('has-sheet', open);
+  if (st.cy) fitView();
   renderTable();
 }
 
+function setLeft(collapsed, instant) {
+  const app = $('#app');
+  app.classList.toggle('instant', !!instant);
+  app.classList.toggle('collapsed', collapsed);
+  $('#left-open').hidden = !collapsed;
+  $('#left-close').setAttribute('aria-expanded', String(!collapsed));
+  store('left', collapsed ? 'closed' : 'open');
+  if (st.cy) fitView();
+}
+
 function setupTable() {
+  $('#left-close').addEventListener('click', () => setLeft(true));
+  $('#left-open').addEventListener('click', () => setLeft(false));
   $('#table-btn').addEventListener('click', () => toggleTable());
   let t;
   $('#tbl-q').addEventListener('input', (e) => { st.q = e.target.value; clearTimeout(t); t = setTimeout(renderTable, 120); });
@@ -504,7 +523,10 @@ function setupTable() {
 
 /* ---------- Start ---------- */
 
-function enterApp() { initGraph(); loadCases(); }
+function enterApp() {
+  initGraph(); loadCases();
+  setLeft((store('left') || (innerWidth < 900 ? 'closed' : 'open')) === 'closed', true);
+}
 
 document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
